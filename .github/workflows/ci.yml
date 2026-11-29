@@ -14,9 +14,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Dependabot moves the bun of the Dockerfiles but not this file, so CI takes its bun from them
+      - name: Take bun's version from the Dockerfiles
+        id: bun
+        run: |
+          version=$(scripts/bun-version.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
+          bun-version: ${{ steps.bun.outputs.version }}
       - name: Backend
         working-directory: backend
         run: |
@@ -37,10 +43,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Dependabot moves the bun of the Dockerfiles but not this file, so CI takes its bun from them
+      - name: Take bun's version from the Dockerfiles
+        id: bun
+        run: |
+          version=$(scripts/bun-version.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       # The large upload test writes its PDF with bun
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
+          bun-version: ${{ steps.bun.outputs.version }}
       - name: Write .env with an admin password made for this run
         run: |
           pw="$(openssl rand -hex 16)Aa1!"
