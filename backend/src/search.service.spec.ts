@@ -1,22 +1,28 @@
+import { beforeEach, describe, expect, it, mock } from 'bun:test';
 import { Client } from '@opensearch-project/opensearch';
 import { SearchService } from './search.service';
 
 describe('SearchService', () => {
   const client = {
-    search: jest.fn(),
-    index: jest.fn(),
-    indices: { delete: jest.fn() },
+    search: mock(),
+    index: mock(),
+    indices: { delete: mock() },
   };
   const service = new SearchService(client as unknown as Client);
   const noHits = { body: { hits: { hits: [] } } };
+  // bun's resolves and rejects wait for the promise themselves, so they take no await
 
-  beforeEach(() => jest.resetAllMocks());
+  beforeEach(() =>
+    [client.search, client.index, client.indices.delete].forEach((fn) =>
+      fn.mockReset(),
+    ),
+  );
 
-  it('asks for the documents holding all the words, in any field, with one highlighted fragment each', async () => {
+  it('asks for the documents holding all the words, in any field, with one highlighted fragment each', () => {
     const hits = [{ _id: 'harbour' }];
     client.search.mockResolvedValue({ body: { hits: { hits } } });
 
-    await expect(service.search('harbour survey', 10, 20)).resolves.toBe(hits);
+    expect(service.search('harbour survey', 10, 20)).resolves.toBe(hits);
     expect(client.search).toHaveBeenCalledWith({
       index: 'documents',
       ignore_unavailable: true,
@@ -64,19 +70,19 @@ describe('SearchService', () => {
     },
   );
 
-  it('lets an OpenSearch failure reach the caller instead of answering no hits', async () => {
+  it('lets an OpenSearch failure reach the caller instead of answering no hits', () => {
     client.search.mockRejectedValue(new Error('connection refused'));
 
-    await expect(service.search('harbour', 0, 50)).rejects.toThrow(
+    expect(service.search('harbour', 0, 50)).rejects.toThrow(
       'connection refused',
     );
   });
 
-  it('indexes the file as base64 through the attachments pipeline and makes the document searchable at once', async () => {
+  it('indexes the file as base64 through the attachments pipeline and makes the document searchable at once', () => {
     const doc = { id: 'harbour', title: 'harbour.pdf' };
     client.index.mockResolvedValue({ body: { _id: 'harbour' } });
 
-    await expect(service.index(doc, Buffer.from('%PDF-'))).resolves.toEqual({
+    expect(service.index(doc, Buffer.from('%PDF-'))).resolves.toEqual({
       indexed: 'harbour',
     });
     expect(client.index).toHaveBeenCalledWith({
@@ -98,20 +104,20 @@ describe('SearchService', () => {
     );
   });
 
-  it('sends a document without an id with none, and answers with the id OpenSearch gives it', async () => {
+  it('sends a document without an id with none, and answers with the id OpenSearch gives it', () => {
     client.index.mockResolvedValue({ body: { _id: 'kX3fQ' } });
 
-    await expect(
-      service.index({ title: 'note', body: 'text' }),
-    ).resolves.toEqual({ indexed: 'kX3fQ' });
+    expect(service.index({ title: 'note', body: 'text' })).resolves.toEqual({
+      indexed: 'kX3fQ',
+    });
     const [params] = client.index.mock.calls[0] as [{ id?: string }];
     expect(params.id).toBeUndefined();
   });
 
-  it('deletes the documents index', async () => {
+  it('deletes the documents index', () => {
     client.indices.delete.mockResolvedValue({ body: { acknowledged: true } });
 
-    await expect(service.deleteIndex()).resolves.toEqual({
+    expect(service.deleteIndex()).resolves.toEqual({
       acknowledged: true,
     });
     expect(client.indices.delete).toHaveBeenCalledWith({ index: 'documents' });

@@ -1,3 +1,13 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+  spyOn,
+} from 'bun:test';
 import { INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ApiResponse, Client, errors } from '@opensearch-project/opensearch';
@@ -21,9 +31,9 @@ function openSearchError(statusCode: number, body: unknown) {
 // The real module over HTTP, with the service faked: routes, paging, validation and the OpenSearch error filter
 describe('SearchController', () => {
   const service = {
-    search: jest.fn(),
-    index: jest.fn(),
-    deleteIndex: jest.fn(),
+    search: mock(),
+    index: mock(),
+    deleteIndex: mock(),
   };
   let app: INestApplication<App>;
 
@@ -39,7 +49,7 @@ describe('SearchController', () => {
   });
 
   afterAll(() => app.close());
-  beforeEach(() => jest.resetAllMocks());
+  beforeEach(() => Object.values(service).forEach((fn) => fn.mockReset()));
 
   it('passes the words and the paging to the service', async () => {
     service.search.mockResolvedValue([{ _id: 'harbour' }]);
@@ -213,7 +223,7 @@ describe('SearchController', () => {
   });
 
   it('answers 500 to any other OpenSearch failure and logs it without the request headers', async () => {
-    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const log = spyOn(Logger.prototype, 'error').mockImplementation(() => {});
     service.search.mockRejectedValue(openSearchError(401, 'Unauthorized'));
 
     await request(app.getHttpServer())

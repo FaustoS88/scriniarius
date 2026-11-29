@@ -1,0 +1,3 @@
+# The tools the scripts start, such as nest and eslint, run on bun
+[run]
+bun = true

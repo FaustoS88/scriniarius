@@ -22,6 +22,6 @@ async function bootstrap() {
   app.enableCors();
   setupOpenApi(app);
 
-  await app.listen(process.env.PORT ?? 3000);
+  await app.listen(Bun.env.PORT ?? 3000);
 }
 void bootstrap();
