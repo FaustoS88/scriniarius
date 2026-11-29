@@ -1,0 +1,37 @@
+version: 2
+updates:
+  # One pull request for each image across both Dockerfiles, so the three oven/bun lines move together and CI takes its bun from them
+  - package-ecosystem: docker
+    directories: [/backend, /frontend]
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      images:
+        group-by: dependency-name
+
+  - package-ecosystem: bun
+    directories: [/backend, /frontend]
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
