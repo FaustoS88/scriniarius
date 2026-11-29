@@ -96,6 +96,23 @@ it('says Searching… from the first letter until the answer, never No matches. 
   expect(after.filter((s, i) => s !== after[i - 1])).toEqual(['Searching…', 'No matches.']);
 });
 
+it('clears the answer when the search is emptied, so the next search starts from Searching… without it', async () => {
+  answer(200, [pdf]);
+  render(<App />);
+  search('aardvark');
+  expect(await screen.findByText('report.pdf')).toBeTruthy();
+
+  search('');
+  expect(screen.queryByText('report.pdf')).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe('');
+
+  answer(200, []);
+  search('zebra');
+  expect(screen.getByRole('status').textContent).toBe('Searching…');
+  expect(screen.queryByText('report.pdf')).toBeNull();
+  expect(await screen.findByText('No matches.')).toBeTruthy();
+});
+
 it('shows why a search failed, instead of no matches', async () => {
   answer(500, { statusCode: 500, message: 'Internal server error' }, 'Internal Server Error');
   render(<App />);

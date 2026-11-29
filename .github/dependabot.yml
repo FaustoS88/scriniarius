@@ -25,8 +25,17 @@ updates:
       # All of Nest moves together, majors included; a package goes to the first group that matches it
       nest:
         patterns: ["@nestjs/*"]
+      # ESLint, @eslint/js and the plugins follow the same major, so they move together
+      eslint:
+        patterns: ["eslint", "@eslint/*", "eslint-*", "typescript-eslint"]
+      typescript:
+        patterns: ["typescript"]
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # typescript-eslint 8.74 supports TypeScript below 6.1, so only patches come; drop this once it supports newer
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /

@@ -19,13 +19,15 @@ export function useSearch(query: string, delay = 300) {
   // The query that results and error answer
   const [searched, setSearched] = useState('');
 
+  // An emptied query drops the last answer while rendering, as React advises, instead of in the effect
+  if (!query && searched) {
+    setResults([]);
+    setError(null);
+    setSearched('');
+  }
+
   useEffect(() => {
-    if (!query) {
-      setResults([]);
-      setError(null);
-      setSearched('');
-      return;
-    }
+    if (!query) return;
 
     const controller = new AbortController();
     const timer = setTimeout(() => {
