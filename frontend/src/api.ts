@@ -2,3 +2,15 @@
 export const API_URL = (
   import.meta.env.VITE_API_URL || 'http://localhost:3000'
 ).replace(/\/+$/, '');
+
+// Why a request failed: the API's `message` (a list for validation errors), else the status text, else the status
+export async function errorMessage(res: Response): Promise<string> {
+  try {
+    const { message } = (await res.json()) as { message?: unknown };
+    const text = Array.isArray(message) ? message.join('; ') : message;
+    if (typeof text === 'string' && text) return text;
+  } catch {
+    // No JSON body: a proxy's page, or none at all
+  }
+  return res.statusText || `HTTP ${res.status}`;
+}

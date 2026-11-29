@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent } from 'react';
-import { API_URL } from '../api';
+import { API_URL, errorMessage } from '../api';
 
 export function PdfUploader() {
   const [file, setFile] = useState<File | null>(null);
@@ -30,7 +30,7 @@ export function PdfUploader() {
       });
 
       if (!resp.ok) {
-        throw new Error(`Upload failed: ${resp.statusText || `HTTP ${resp.status}`}`);
+        throw new Error(`Upload failed: ${await errorMessage(resp)}`);
       }
       const body = await resp.json();
       setMessage(`Indexed with ID ${body.indexed}`);

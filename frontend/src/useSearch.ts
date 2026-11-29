@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { API_URL } from './api';
+import { API_URL, errorMessage } from './api';
 
 // One OpenSearch hit as the backend returns it
 export interface SearchHit {
@@ -32,9 +32,8 @@ export function useSearch(query: string, delay = 300) {
       fetch(`${API_URL}/search?q=${encodeURIComponent(query)}`, {
         signal: controller.signal,
       })
-        .then(res => {
-          // HTTP/2 and some proxies send no status text
-          if (!res.ok) throw new Error(res.statusText || `HTTP ${res.status}`);
+        .then(async res => {
+          if (!res.ok) throw new Error(await errorMessage(res));
           return res.json() as Promise<SearchHit[]>;
         })
         .then(data => {
