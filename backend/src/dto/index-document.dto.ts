@@ -3,20 +3,33 @@ import { Transform } from 'class-transformer';
 import {
   IsOptional,
   IsString,
-  IsNotEmpty,
   IsArray,
   ArrayNotEmpty,
+  Matches,
+  ValidateBy,
 } from 'class-validator';
 
 export class IndexDocumentDto {
   @ApiPropertyOptional({
     description:
-      'Leave it out and OpenSearch makes a unique one; an empty id gets 400',
+      'Leave it out and OpenSearch makes a unique one; an id that is empty, only spaces, not valid Unicode or over 512 bytes in UTF-8 gets 400',
     example: 'harbour',
   })
   @IsOptional()
   @IsString()
-  @IsNotEmpty()
+  @Matches(/\S/, { message: '$property must not be empty or only spaces' })
+  // OpenSearch takes ids up to 512 bytes, and its client puts the id in the URL, where a lone surrogate (\p{Cs}) throws; IsByteLength throws on one too
+  @ValidateBy({
+    name: 'openSearchId',
+    validator: {
+      validate: (value) =>
+        typeof value === 'string' &&
+        !/\p{Cs}/u.test(value) &&
+        Buffer.byteLength(value) <= 512,
+      defaultMessage: () =>
+        '$property must be valid Unicode and at most 512 bytes in UTF-8',
+    },
+  })
   id?: string;
 
   @ApiPropertyOptional({ example: 'harbour.pdf' })

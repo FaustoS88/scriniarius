@@ -88,6 +88,19 @@ describe('SearchController', () => {
     expect(service.index).toHaveBeenCalledWith(doc, undefined);
   });
 
+  it('indexes a document with an id of exactly 512 bytes', async () => {
+    // An emoji is four bytes in UTF-8 and two characters in JavaScript
+    const id = '😀'.repeat(128);
+    service.index.mockResolvedValue({ indexed: id });
+
+    await request(app.getHttpServer())
+      .post('/search/index')
+      .send({ id, title: 'note' })
+      .expect(201);
+    const [doc] = service.index.mock.calls[0] as [{ id: string }];
+    expect(doc.id).toBe(id);
+  });
+
   it('indexes a file sent as multipart, with the fields beside it', async () => {
     service.index.mockResolvedValue({ indexed: 'harbour' });
 
@@ -121,10 +134,14 @@ describe('SearchController', () => {
     },
   );
 
-  it('answers 400 to an empty id sent as multipart', async () => {
+  it.each([
+    ['empty', ''],
+    ['only spaces', '   '],
+    ['over 512 bytes', '€'.repeat(171)],
+  ])('answers 400 to an id sent as multipart that is %s', async (_case, id) => {
     await request(app.getHttpServer())
       .post('/search/index')
-      .field('id', '')
+      .field('id', id)
       .attach('file', Buffer.from('%PDF-1.4'), 'note.pdf')
       .expect(400);
     expect(service.index).not.toHaveBeenCalled();
@@ -164,6 +181,14 @@ describe('SearchController', () => {
     ['a title that is not text', { title: 42 }],
     ['an empty list of tags', { title: 'note', tags: [] }],
     ['an empty id', { id: '', title: 'note' }],
+    ['an id of only spaces', { id: '   ', title: 'note' }],
+    ['an id over 512 bytes', { id: 'a'.repeat(513), title: 'note' }],
+    [
+      'an id of 171 characters that take 513 bytes',
+      { id: '€'.repeat(171), title: 'note' },
+    ],
+    // The OpenSearch client puts the id in the URL, where a lone surrogate throws
+    ['an id that is not valid Unicode', { id: '\ud800', title: 'note' }],
     [
       'a file as base64 inside JSON',
       { title: 'harbour.pdf', data: 'JVBERi0=' },

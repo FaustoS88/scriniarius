@@ -5,11 +5,11 @@ cd "$(dirname "$0")"
 set -a; . ../.env; set +a
 api=${API_URL:-http://localhost:3000}
 id="smoke-$(date +%s)-$$"
-text_id= twin_id=
+text_id= twin_id= long_url=
 
 # Deletes this run's documents at exit, so repeated runs do not pile up matches
 cleanup() {
-  for d in "$id" "$text_id" "$twin_id"; do
+  for d in "$id" "$text_id" "$twin_id" "$long_url"; do
     [ -n "$d" ] || continue
     curl -sk -o /dev/null -X DELETE -H "Authorization: ApiKey $OPENSEARCH_API_KEY" "https://localhost:9200/documents/_doc/$d?refresh"
   done
@@ -25,6 +25,11 @@ note() {
 text_id=$(note)
 twin_id=$(note)
 [ -n "$text_id" ] && [ -n "$twin_id" ] && [ "$twin_id" != "$text_id" ] || { echo "smoke test failed: two documents sent without an id did not get two ids" >&2; exit 1; }
+# An id of 128 emoji, exactly 512 bytes in UTF-8: the longest the API and OpenSearch both take
+long_id=$(printf '\360\237\230\200%.0s' $(seq 128))
+long_url=$(printf '%%F0%%9F%%98%%80%.0s' $(seq 128))
+curl -sSf -o /dev/null -X POST "$api/search/index" -H 'Content-Type: application/json' \
+  -d "{\"id\":\"$long_id\",\"title\":\"long id\"}" || { echo "smoke test failed: an id of exactly 512 bytes was refused" >&2; exit 1; }
 hits=$(curl -sSf "$api/search?q=aardvark")
 
 case $hits in *"\"_id\":\"$id\""*) ;; *) echo "smoke test failed: the PDF $id was not found by its text" >&2; exit 1 ;; esac
