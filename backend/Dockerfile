@@ -1,17 +1,17 @@
 # Built from the repo root (docker compose does it), since tsconfig.json extends ../tsconfig.base.json
-FROM node:24-slim AS build
+FROM oven/bun:1.4.5-slim AS build
 WORKDIR /app/backend
 COPY tsconfig.base.json /app/
-COPY backend/package*.json ./
-RUN npm ci
+COPY backend/package.json backend/bun.lock ./
+RUN bun install --frozen-lockfile
 COPY backend ./
-RUN npm run build
+RUN bun run build
 
-FROM node:24-slim
+FROM oven/bun:1.4.5-slim
 WORKDIR /app
-COPY backend/package*.json ./
-RUN npm ci --omit=dev
+COPY backend/package.json backend/bun.lock ./
+RUN bun install --frozen-lockfile --production
 COPY --from=build /app/backend/dist dist
-USER node
+USER bun
 EXPOSE 3000
-CMD ["node", "dist/main"]
+CMD ["bun", "dist/main.js"]

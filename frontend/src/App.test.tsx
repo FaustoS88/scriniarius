@@ -1,5 +1,5 @@
 import { Profiler } from 'react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, mock, spyOn } from 'bun:test';
 import { cleanup, configure, fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
 import type { SearchHit } from './useSearch';
@@ -10,9 +10,8 @@ configure({ asyncUtilTimeout: 2000 });
 // Every request gets this answer; a string body goes as it is, anything else as JSON
 function answer(status: number, body: unknown, statusText = '') {
   const text = typeof body === 'string' ? body : JSON.stringify(body);
-  const fetch = vi.fn(async () => new Response(text, { status, statusText }));
-  vi.stubGlobal('fetch', fetch);
-  return fetch;
+  // A second spyOn gives back the same spy, so an earlier answer's calls are cleared
+  return spyOn(globalThis, 'fetch').mockClear().mockImplementation((async () => new Response(text, { status, statusText })) as unknown as typeof fetch);
 }
 
 function search(query: string) {
@@ -21,7 +20,7 @@ function search(query: string) {
 
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
+  mock.restore();
   window.history.replaceState(null, '', '/');
 });
 

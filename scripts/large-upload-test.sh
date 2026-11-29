@@ -14,7 +14,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-node large-pdf.mjs "$pdf" 52428800 quokka
+bun large-pdf.mjs "$pdf" 52428800 quokka
 curl -sS --fail-with-body "$api/search/index" -F "id=$id" -F title=large.pdf -F "file=@$pdf;type=application/pdf;filename=large.pdf"
 echo
 hits=$(curl -sSf "$api/search?q=quokka")

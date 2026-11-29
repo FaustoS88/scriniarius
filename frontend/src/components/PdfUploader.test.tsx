@@ -1,13 +1,12 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, mock, spyOn } from 'bun:test';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PdfUploader } from './PdfUploader';
 
 // Every request gets this answer; a string body goes as it is, anything else as JSON
 function answer(status: number, body: unknown, statusText = '') {
   const text = typeof body === 'string' ? body : JSON.stringify(body);
-  const fetch = vi.fn(async () => new Response(text, { status, statusText }));
-  vi.stubGlobal('fetch', fetch);
-  return fetch;
+  // A second spyOn gives back the same spy, so an earlier answer's calls are cleared
+  return spyOn(globalThis, 'fetch').mockClear().mockImplementation((async () => new Response(text, { status, statusText })) as unknown as typeof fetch);
 }
 
 function upload(file: File) {
@@ -18,7 +17,7 @@ function upload(file: File) {
 
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
+  mock.restore();
 });
 
 const pdf = new File(['%PDF-1.4 aardvark'], 'report.pdf', { type: 'application/pdf' });

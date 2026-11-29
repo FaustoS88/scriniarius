@@ -1,0 +1,6 @@
+# The tools the scripts start, such as vite and eslint, run on bun
+[run]
+bun = true
+
+[test]
+preload = ["./happydom.ts"]

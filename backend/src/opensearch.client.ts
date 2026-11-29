@@ -12,14 +12,14 @@ import { Response } from 'express';
 export const openSearchClient: Provider = {
   provide: Client,
   useFactory: () => {
-    const apiKey = process.env.OPENSEARCH_API_KEY;
+    const apiKey = Bun.env.OPENSEARCH_API_KEY;
     if (!apiKey) {
       console.warn(
         'OPENSEARCH_API_KEY is not set: run scripts/setup-opensearch.sh and load .env',
       );
     }
     return new Client({
-      node: process.env.OPENSEARCH_URL ?? 'https://localhost:9200',
+      node: Bun.env.OPENSEARCH_URL ?? 'https://localhost:9200',
       headers: { Authorization: `ApiKey ${apiKey ?? ''}` },
       ssl: { rejectUnauthorized: false },
     });

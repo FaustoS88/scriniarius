@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/FaustoS88/scriniarius/actions/workflows/ci.yml/badge.svg)](https://github.com/FaustoS88/scriniarius/actions/workflows/ci.yml)
 
-Upload PDFs and search their text. A NestJS API sends each file through an OpenSearch ingest pipeline that extracts the text, and a React page searches it as you type.
+Upload PDFs and search their text. A NestJS API, run by bun, sends each file through an OpenSearch ingest pipeline that extracts the text, and a React page searches it as you type.
 
 *A scriniarius was a clerk of the scrinia: the boxes, and later the offices, in which the Romans kept scrolls and documents.*
 
@@ -54,23 +54,23 @@ The page calls the API at `http://localhost:3000`. The address is fixed in its J
 
 ## Develop
 
-To work on the code with reload on save, run only OpenSearch in Docker (the first steps above, or `docker compose stop api page` if everything is up), and start the API and the page with Node 24.15 or later, each in its own terminal:
+To work on the code with reload on save, run only OpenSearch in Docker (the first steps above, or `docker compose stop api page` if everything is up), and start the API and the page with [bun](https://bun.com/docs/installation) 1.4.5, the version CI and the images use, each in its own terminal:
 
 ```bash
-cd backend && npm install
-(set -a; . ../.env; set +a; npm run start:dev)    # the API on port 3000, with .env loaded only for it
+cd backend && bun install
+(set -a; . ../.env; set +a; bun run start:dev)    # the API on port 3000, with .env loaded only for it
 ```
 
 ```bash
-cd frontend && npm install
-npm run start:dev    # the page, served by Vite on http://localhost:5173
+cd frontend && bun install
+bun run start:dev    # the page, served by Vite on http://localhost:5173
 ```
 
-Vite reads `VITE_API_URL` there too: `VITE_API_URL=http://localhost:3001 npm run start:dev` points the page at an API on port 3001.
+Vite reads `VITE_API_URL` there too: `VITE_API_URL=http://localhost:3001 bun run start:dev` points the page at an API on port 3001.
 
 ## Tests
 
-`cd backend && npm test` runs the unit tests of `SearchService`, against a fake OpenSearch client, and the HTTP tests of the API built from its real module with the service faked: routes, paging, validation, the answers to OpenSearch errors and the OpenAPI document. `cd frontend && npm test` renders the page in jsdom with `fetch` faked: the results with the matched words marked and any other HTML shown as text, the empty and error states, `?q=` in the address and the upload. The smoke test above covers the rest against a real OpenSearch. `./scripts/large-upload-test.sh` uploads the largest PDF the API takes, exactly 50 MiB, and finds it by its text: its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes.
+`cd backend && bun test` runs the unit tests of `SearchService`, against a fake OpenSearch client, and the HTTP tests of the API built from its real module with the service faked: routes, paging, validation, the answers to OpenSearch errors and the OpenAPI document. `cd frontend && bun test` renders the page in happy-dom with `fetch` faked: the results with the matched words marked and any other HTML shown as text, the empty and error states, `?q=` in the address and the upload. The smoke test above covers the rest against a real OpenSearch. `./scripts/large-upload-test.sh`, which writes its PDF with bun, uploads the largest PDF the API takes, exactly 50 MiB, and finds it by its text: its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes.
 
 GitHub Actions runs them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other builds the OpenSearch image, starts it with an admin password made for the run and masked in the logs, runs the setup script, starts the API and the page from the compose file, runs the smoke test and the large upload, and checks that the page is served.
 
@@ -80,7 +80,7 @@ GitHub Actions runs them on every pull request and on every push to `develop` an
 - `frontend/`: the React page (PDF upload, search as you type).
 - `scripts/`: the setup script, the smoke test with its sample PDF, and the large upload test with the script that writes its PDF.
 - `Dockerfile`: OpenSearch 3.10.1 with the ingest-attachment plugin and API keys on.
-- `backend/Dockerfile`, `frontend/Dockerfile`: the API on Node 24, and the page built by Vite and served by nginx. Both build from the repo root.
+- `backend/Dockerfile`, `frontend/Dockerfile`: the API on bun, and the page built by Vite on bun and served by nginx. Both build from the repo root.
 - `docker-compose.yml`: a single OpenSearch node, the API and the page.
 - `.github/workflows/ci.yml`: the two CI jobs.
 

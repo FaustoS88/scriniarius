@@ -1,7 +1,5 @@
-// Writes a valid one-page PDF that says "the WORD report", padded to SIZE bytes with an unreferenced stream: node large-pdf.mjs OUT SIZE WORD
-import { writeFileSync } from 'node:fs';
-
-const [out, sizeArg, word] = process.argv.slice(2);
+// Writes a valid one-page PDF that says "the WORD report", padded to SIZE bytes with an unreferenced stream: bun large-pdf.mjs OUT SIZE WORD
+const [out, sizeArg, word] = Bun.argv.slice(2);
 const size = Number(sizeArg);
 const content = `BT /F1 24 Tf 72 700 Td (the ${word} report) Tj ET`;
 const objs = [
@@ -36,4 +34,4 @@ for (let i = 0; i < 5 && pdf.length !== size; i++) {
   pdf = build(pad);
 }
 if (pdf.length !== size) throw new Error(`the PDF came out at ${pdf.length} bytes, not ${size}`);
-writeFileSync(out, pdf);
+await Bun.write(out, pdf);
