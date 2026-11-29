@@ -111,6 +111,15 @@ describe('SearchController', () => {
     },
   );
 
+  it('answers 400 to an empty id sent as multipart', async () => {
+    await request(app.getHttpServer())
+      .post('/search/index')
+      .field('id', '')
+      .attach('file', Buffer.from('%PDF-1.4'), 'note.pdf')
+      .expect(400);
+    expect(service.index).not.toHaveBeenCalled();
+  });
+
   it('answers 400 to a text field over 100 KB', async () => {
     await request(app.getHttpServer())
       .post('/search/index')
@@ -144,6 +153,7 @@ describe('SearchController', () => {
     ['a field the API does not know', { title: 'note', author: 'someone' }],
     ['a title that is not text', { title: 42 }],
     ['an empty list of tags', { title: 'note', tags: [] }],
+    ['an empty id', { id: '', title: 'note' }],
     [
       'a file as base64 inside JSON',
       { title: 'harbour.pdf', data: 'JVBERi0=' },

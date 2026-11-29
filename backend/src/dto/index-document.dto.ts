@@ -1,9 +1,16 @@
 import { Transform } from 'class-transformer';
-import { IsOptional, IsString, IsArray, ArrayNotEmpty } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  IsNotEmpty,
+  IsArray,
+  ArrayNotEmpty,
+} from 'class-validator';
 
 export class IndexDocumentDto {
   @IsOptional()
   @IsString()
+  @IsNotEmpty()
   id?: string;
 
   @IsOptional()
