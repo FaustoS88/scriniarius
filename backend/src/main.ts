@@ -4,6 +4,7 @@ import { AppModule } from './app.module';
 import { describeOpenSearchError } from './opensearch.client';
 import { Logger } from '@nestjs/common';
 import { Client } from '@opensearch-project/opensearch';
+import { setupOpenApi } from './openapi';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -19,6 +20,7 @@ async function bootstrap() {
 
   // The React page runs on another origin
   app.enableCors();
+  setupOpenApi(app);
 
   await app.listen(process.env.PORT ?? 3000);
 }

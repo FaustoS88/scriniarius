@@ -11,6 +11,17 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBadRequestResponse,
+  ApiBody,
+  ApiConsumes,
+  ApiCreatedResponse,
+  ApiInternalServerErrorResponse,
+  ApiOkResponse,
+  ApiPayloadTooLargeResponse,
+  ApiQuery,
+  ApiTooManyRequestsResponse,
+} from '@nestjs/swagger';
 import { IndexDocumentDto } from './dto/index-document.dto';
 import { SearchService } from './search.service';
 
@@ -24,6 +35,29 @@ export class SearchController {
   constructor(private readonly searchService: SearchService) {}
 
   @Get()
+  @ApiQuery({
+    name: 'q',
+    required: false,
+    type: String,
+    description: 'All of these words, in any field; empty lists every document',
+  })
+  @ApiQuery({ name: 'from', required: false, type: 'integer', default: 0 })
+  @ApiQuery({
+    name: 'size',
+    required: false,
+    type: 'integer',
+    default: 50,
+    description: 'Up to 100; more gives 100',
+  })
+  @ApiOkResponse({
+    description: 'The hits, with the matched words in <em> in `highlight`',
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Paging that is not a number, or a request OpenSearch refuses, with its reason',
+  })
+  @ApiTooManyRequestsResponse({ description: 'OpenSearch is busy, try again' })
+  @ApiInternalServerErrorResponse({ description: 'OpenSearch failed' })
   search(
     @Query('q') q = '',
     @Query('from', new DefaultValuePipe(0), ParseIntPipe) from: number,
@@ -39,6 +73,20 @@ export class SearchController {
       limits: { fileSize: MAX_FILE_BYTES, ...FIELD_LIMITS },
     }),
   )
+  @ApiConsumes('multipart/form-data', 'application/json')
+  @ApiBody({ type: IndexDocumentDto })
+  @ApiCreatedResponse({
+    description: 'The id the document was indexed with',
+    schema: { example: { indexed: 'harbour' } },
+  })
+  @ApiBadRequestResponse({
+    description: 'A field that is not valid, or one the API does not know',
+  })
+  @ApiPayloadTooLargeResponse({
+    description: 'A file over 50 MiB, or a JSON body over 100 KB',
+  })
+  @ApiTooManyRequestsResponse({ description: 'OpenSearch is busy, try again' })
+  @ApiInternalServerErrorResponse({ description: 'OpenSearch failed' })
   indexDoc(
     @Body() doc: IndexDocumentDto,
     @UploadedFile() file?: { buffer: Buffer },
@@ -47,6 +95,11 @@ export class SearchController {
   }
 
   @Delete('index')
+  @ApiOkResponse({ description: 'The index is gone' })
+  @ApiTooManyRequestsResponse({ description: 'OpenSearch is busy, try again' })
+  @ApiInternalServerErrorResponse({
+    description: 'OpenSearch failed, also when there is no index to drop',
+  })
   deleteIndex(): Promise<any> {
     return this.searchService.deleteIndex();
   }
