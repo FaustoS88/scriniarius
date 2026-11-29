@@ -2,9 +2,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PdfUploader } from './PdfUploader';
 
-// Every request gets this answer
+// Every request gets this answer; a string body goes as it is, anything else as JSON
 function answer(status: number, body: unknown, statusText = '') {
-  const fetch = vi.fn(async () => new Response(JSON.stringify(body), { status, statusText }));
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  const fetch = vi.fn(async () => new Response(text, { status, statusText }));
   vi.stubGlobal('fetch', fetch);
   return fetch;
 }
@@ -37,15 +38,26 @@ it('posts the chosen PDF as multipart with its name and shows the id it was inde
   expect(await (form.get('file') as File).text()).toBe('%PDF-1.4 aardvark');
 });
 
-it('shows why an upload failed', async () => {
-  answer(413, { statusCode: 413, message: 'request entity too large' }, 'Payload Too Large');
+// The body the API sends for a file over its limit
+it('shows the reason the API gives for a failed upload', async () => {
+  answer(413, { message: 'File too large', error: 'Payload Too Large', statusCode: 413 }, 'Payload Too Large');
+  upload(pdf);
+
+  expect(await screen.findByText('Error: Upload failed: File too large')).toBeTruthy();
+});
+
+// A proxy in front of the API answers with a page, not JSON
+const proxyPage = '<html><body><h1>413 Request Entity Too Large</h1></body></html>';
+
+it('shows the status text when a failed upload has no JSON body', async () => {
+  answer(413, proxyPage, 'Payload Too Large');
   upload(pdf);
 
   expect(await screen.findByText('Error: Upload failed: Payload Too Large')).toBeTruthy();
 });
 
-it('shows the HTTP status when a failed upload has no status text, as over HTTP/2', async () => {
-  answer(413, { statusCode: 413, message: 'request entity too large' });
+it('shows the HTTP status when a failed upload has no reason and no status text, as over HTTP/2', async () => {
+  answer(413, proxyPage);
   upload(pdf);
 
   expect(await screen.findByText('Error: Upload failed: HTTP 413')).toBeTruthy();

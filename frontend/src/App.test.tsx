@@ -7,9 +7,10 @@ import type { SearchHit } from './useSearch';
 // The search waits 300 ms after typing, so findBy gets more than its default 1 s
 configure({ asyncUtilTimeout: 2000 });
 
-// Every request gets this answer
+// Every request gets this answer; a string body goes as it is, anything else as JSON
 function answer(status: number, body: unknown, statusText = '') {
-  const fetch = vi.fn(async () => new Response(JSON.stringify(body), { status, statusText }));
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  const fetch = vi.fn(async () => new Response(text, { status, statusText }));
   vi.stubGlobal('fetch', fetch);
   return fetch;
 }
@@ -101,12 +102,29 @@ it('shows why a search failed, instead of no matches', async () => {
   render(<App />);
   search('aardvark');
 
-  expect((await screen.findByRole('alert')).textContent).toBe('Internal Server Error');
+  expect((await screen.findByRole('alert')).textContent).toBe('Internal server error');
   expect(screen.queryByText('No matches.')).toBeNull();
 });
 
-it('shows the HTTP status when a failed search has no status text, as over HTTP/2', async () => {
-  answer(500, { statusCode: 500, message: 'Internal server error' });
+// Validation errors carry a list of reasons
+it('shows every reason when the API refuses a search with a list', async () => {
+  answer(400, { message: ['q must be a string', 'size must be a number'], error: 'Bad Request', statusCode: 400 }, 'Bad Request');
+  render(<App />);
+  search('aardvark');
+
+  expect((await screen.findByRole('alert')).textContent).toBe('q must be a string; size must be a number');
+});
+
+it('shows the status text when the JSON body has no message', async () => {
+  answer(502, { statusCode: 502 }, 'Bad Gateway');
+  render(<App />);
+  search('aardvark');
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Bad Gateway');
+});
+
+it('shows the HTTP status when a failed search has no reason and no status text, as over HTTP/2', async () => {
+  answer(500, '<html><body><h1>500 Internal Server Error</h1></body></html>');
   render(<App />);
   search('aardvark');
 
