@@ -14,31 +14,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: '*/package-lock.json'
+          bun-version: 1.4.5
       - name: Backend
         working-directory: backend
         run: |
-          npm ci
-          npm run lint
-          npm run build
-          npm test
+          bun install --frozen-lockfile
+          bun run lint
+          bun run build
+          bun run test
       - name: Frontend
         working-directory: frontend
         run: |
-          npm ci
-          npm run lint
-          npm run build
-          npm test
+          bun install --frozen-lockfile
+          bun run lint
+          bun run build
+          bun run test
 
   smoke:
     name: Smoke test against OpenSearch
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # The large upload test writes its PDF with bun
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
       - name: Write .env with an admin password made for this run
         run: |
           pw="$(openssl rand -hex 16)Aa1!"
