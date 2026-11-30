@@ -30,6 +30,9 @@ updates:
         patterns: ["eslint", "@eslint/*", "eslint-*", "typescript-eslint"]
       typescript:
         patterns: ["typescript"]
+      # Each React plugin major supports only some Vite majors, so the two move together
+      vite:
+        patterns: ["vite", "@vitejs/*"]
       minor-and-patch:
         update-types: [minor, patch]
     ignore:
