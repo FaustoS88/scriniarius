@@ -5,7 +5,9 @@ updates:
     directories: [/backend, /frontend]
     target-branch: develop
     schedule:
-      interval: weekly
+      # The first day of every other month, at 06:00 UTC
+      interval: cron
+      cronjob: "0 6 1 1,3,5,7,9,11 *"
     commit-message:
       prefix: build
       include: scope
@@ -17,7 +19,8 @@ updates:
     directories: [/backend, /frontend]
     target-branch: develop
     schedule:
-      interval: weekly
+      interval: cron
+      cronjob: "0 6 1 1,3,5,7,9,11 *"
     commit-message:
       prefix: build
       include: scope
@@ -30,6 +33,9 @@ updates:
         patterns: ["eslint", "@eslint/*", "eslint-*", "typescript-eslint"]
       typescript:
         patterns: ["typescript"]
+      # Each React plugin major supports only some Vite majors, so the two move together
+      vite:
+        patterns: ["vite", "@vitejs/*"]
       minor-and-patch:
         update-types: [minor, patch]
     ignore:
@@ -41,7 +47,8 @@ updates:
     directory: /
     target-branch: develop
     schedule:
-      interval: weekly
+      interval: cron
+      cronjob: "0 6 1 1,3,5,7,9,11 *"
     commit-message:
       prefix: ci
     groups:
