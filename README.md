@@ -10,11 +10,28 @@ Upload PDFs and search their text. A NestJS API, run by bun, sends each file thr
 
 ## How it works
 
-The page posts the chosen PDF as multipart to `POST /search/index`, in a `file` part with the file name as its `title`; from a terminal, `curl -F file=@report.pdf -F title=report.pdf http://localhost:3000/search/index` does the same. Tags go one part each (`-F tags=sea -F tags=harbour`), and a single part makes a list of one. The API takes files up to 50 MiB and answers 413 to anything larger. It validates the other fields (unknown ones are rejected), turns the file into the base64 that OpenSearch's attachment processor reads (OpenSearch accepts at most 50 million characters in one JSON string, about 36 MiB of file, so the compose file raises that to 70 million), and indexes the document into `documents` through the `attachments` pipeline. There, OpenSearch's ingest-attachment plugin extracts the text, up to 100,000 characters, into `attachment.content`, and the pipeline drops the base64 so search hits stay light. A document without a file (title, body, tags) can also come as JSON, up to 100 KB, and is indexed as it is. OpenSearch answers 429 when it is too busy to take a document, for instance with two large uploads at once; the API passes that on, so the caller can try again.
+The page posts each PDF to `POST /search/index` as multipart, with the file name as its title. The API checks the fields that come with the file, rejecting any it does not know, turns the file into base64 and indexes the document into the `documents` index through the `attachments` ingest pipeline. The pipeline extracts the text into `attachment.content` and drops the base64, so search hits stay light. A document without a file, with just a title, body and tags, can also come as JSON and is indexed as it is.
 
-`GET /search?q=...` runs a `simple_query_string` over every field, with `from` and `size` (up to 100) for paging; before the first upload it answers an empty list. Paging that is not a number gets a 400, and so does a request OpenSearch refuses, such as paging past the first 10,000 hits, with OpenSearch's reason. The page calls it 300 ms after you stop typing. `DELETE /search/index` drops the index.
+As you type, the page waits for a 300 ms pause, then calls `GET /search?q=...`. The API runs a `simple_query_string` over every field and finds the documents that have all the words of the query. The page shows each hit with a short excerpt of its text. When the text has the matched words, the excerpt is taken around them and marks them; otherwise it is the start of the text. Before the first upload the answer is an empty list.
 
-`http://localhost:3000/docs` describes the three routes in OpenAPI, with their parameters, the JSON and multipart bodies and the error answers, and lets you try each one; `/docs-json` serves the same document.
+From a terminal, the same upload with two tags, one part for each, and a search:
+
+```bash
+curl -F file=@report.pdf -F title=report.pdf -F tags=sea -F tags=harbour http://localhost:3000/search/index
+curl 'http://localhost:3000/search?q=harbour'
+```
+
+`DELETE /search/index` drops the index. `http://localhost:3000/docs` describes the three routes in OpenAPI, with their parameters, the JSON and multipart bodies and the error answers, and lets you try each one; `/docs-json` serves the same document.
+
+## Limits
+
+The API takes files up to 50 MiB and answers 413 to anything larger. The base64 of a file goes to OpenSearch in one JSON string, and OpenSearch accepts at most 50 million characters in one string by default, about 36 MiB of file, so the compose file raises that to 70 million.
+
+The pipeline extracts up to 100,000 characters of text from each file. A document sent as JSON can be up to 100 KB.
+
+A search returns up to 100 hits at a time, paged with `from` and `size`. Paging that is not a number gets a 400. So does paging past the first 10,000 hits, or any other request OpenSearch answers with a 400, and the answer carries OpenSearch's reason.
+
+When OpenSearch is too busy to take a document, for instance with two large uploads at once, it answers 429; the API passes that on, so the caller can try again.
 
 ## Security choices
 
@@ -70,9 +87,15 @@ Vite reads `VITE_API_URL` there too: `VITE_API_URL=http://localhost:3001 bun run
 
 ## Tests
 
-`cd backend && bun test` runs the unit tests of `SearchService`, against a fake OpenSearch client, and the HTTP tests of the API built from its real module with the service faked: routes, paging, validation, the answers to OpenSearch errors and the OpenAPI document. `cd frontend && bun test` renders the page in happy-dom with `fetch` faked: the results with the matched words marked and any other HTML shown as text, the empty and error states, `?q=` in the address and the upload. The smoke test above covers the rest against a real OpenSearch. `./scripts/large-upload-test.sh`, which writes its PDF with bun, uploads the largest PDF the API takes, exactly 50 MiB, and finds it by its text: its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes.
+`cd backend && bun test` runs without OpenSearch. The unit tests of `SearchService` use a fake OpenSearch client, and the HTTP tests build the API from its real module with the service faked, to check the routes, paging, validation, the answers to OpenSearch errors and the OpenAPI document.
 
-GitHub Actions runs them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other builds the OpenSearch image, starts it with an admin password made for the run and masked in the logs, runs the setup script, starts the API and the page from the compose file, runs the smoke test and the large upload, and checks that the page is served. Both jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions. Each week Dependabot opens pull requests to `develop` for new versions of bun in the images, of the packages and of the Actions (`.github/dependabot.yml`).
+`cd frontend && bun test` renders the page in happy-dom with `fetch` faked. It checks the results, with the matched words marked and any other HTML shown as text, the empty and error states, `?q=` in the address and the upload.
+
+The smoke test above covers the rest against a real OpenSearch. `./scripts/large-upload-test.sh` uses bun to write a PDF of exactly 50 MiB, the largest the API takes, then uploads it and finds it by its text. Its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes.
+
+GitHub Actions runs all of them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other builds the OpenSearch image, starts it with an admin password made for the run and masked in the logs, and runs the setup script. Then it starts the API and the page from the compose file, runs the smoke test and the large upload, and checks that the page is served. Both jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions.
+
+Every two months Dependabot opens pull requests to `develop` for new versions of bun in the images, of the packages and of the Actions (`.github/dependabot.yml`).
 
 ## Layout
 
