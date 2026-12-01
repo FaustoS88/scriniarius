@@ -25,18 +25,22 @@ updates:
       prefix: build
       include: scope
     groups:
-      # All of Nest moves together, majors included
+      # All of Nest shares one major, so its majors move together
       nest:
         patterns: ["@nestjs/*"]
-      # ESLint, @eslint/js and the plugins follow the same major, so they move together
+        update-types: [major]
+      # A new ESLint major needs @eslint/js and plugins that support it, so their majors move together
       eslint:
         patterns: ["eslint", "@eslint/*", "eslint-*", "typescript-eslint"]
+        update-types: [major]
       typescript:
         patterns: ["typescript"]
-      # Each React plugin major supports only some Vite majors, so the two move together
+      # Each React plugin major supports only some Vite majors, so their majors move together
       vite:
         patterns: ["vite", "@vitejs/*"]
-      # Dependabot gives a package to the most specific group that matches it, and "*" is the least specific, so the groups above keep theirs
+        update-types: [major]
+      # Groups with update-types that do not overlap can hold the same packages, so the minors and patches of Nest, ESLint and Vite come here
+      # The typescript group sets no update-types and, more specific than "*", keeps typescript
       minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]
