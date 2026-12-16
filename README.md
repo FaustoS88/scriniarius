@@ -65,7 +65,13 @@ The API checks OpenSearch and its key when it starts and stops there if either f
 ./scripts/smoke-test.sh
 ```
 
-The OpenSearch image is built with `docker build`, not by compose, because a new image means a new OpenSearch container, and the compose file has no volumes: a new container starts without the index and the key. After `docker compose down`, or after rebuilding that image, bring OpenSearch up and run the setup script again (its note that the previous key was not revoked is expected then) before `docker compose up -d`. Run the script again within 30 days as well, to replace the key; `docker compose up -d` then restarts the API with the new one.
+OpenSearch keeps its data in a Docker volume, `opensearch-data`, which `docker volume ls` lists with the compose project's name in front: `scriniarius_opensearch-data` in a clone named scriniarius. The index, the ingest pipeline, the admin user and the API's key all live there, so the documents survive `docker compose down` and `up`, and a rebuild of the OpenSearch image. `docker compose down -v` deletes the volume and every document in it; the next `up` starts from an empty cluster, and the setup script has to run again (its note that the previous key was not revoked is expected then).
+
+A stack that ran with an earlier `docker-compose.yml`, one without this volume, kept its data inside the OpenSearch container. The first `docker compose up` with this file replaces that container and starts from an empty cluster, as after `docker compose down -v`: run the setup script, restart the API with `docker compose up -d`, and upload the documents again.
+
+The admin password is set only on the first start with an empty volume. From then on it stays the one `.env` held at that moment: editing `.env` does not change it, and with a different password there the health check and the setup script cannot log in.
+
+The key lasts 30 days. Run the setup script again before then to replace it; `docker compose up -d` then restarts the API with the new one.
 
 The page calls the API at `http://localhost:3000`. The address is fixed in its JavaScript when the page is built, so to call the API somewhere else, set `VITE_API_URL=https://api.example.com` in `.env`, where compose reads it for every later build too, and rebuild the page with `docker compose up -d --build page`.
 
@@ -91,9 +97,9 @@ Vite reads `VITE_API_URL` there too: `VITE_API_URL=http://localhost:3001 bun run
 
 `cd frontend && bun test` renders the page in happy-dom with `fetch` faked. It checks the results, with the matched words marked and any other HTML shown as text, the empty and error states, `?q=` in the address and the upload.
 
-The smoke test above covers the rest against a real OpenSearch. `./scripts/large-upload-test.sh` uses bun to write a PDF of exactly 50 MiB, the largest the API takes, then uploads it and finds it by its text. Its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes.
+The smoke test above covers the rest against a real OpenSearch. `./scripts/large-upload-test.sh` uses bun to write a PDF of exactly 50 MiB, the largest the API takes, then uploads it and finds it by its text. Its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes. `./scripts/restart-test.sh` uploads the sample PDF, restarts the whole stack with `docker compose down` and `up`, and finds the PDF again with the same key. Then it runs the setup script, checks that the script revoked the key from before the restart and that only the new key works, and restarts the API with it.
 
-GitHub Actions runs all of them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other builds the OpenSearch image, starts it with an admin password made for the run and masked in the logs, and runs the setup script. Then it starts the API and the page from the compose file, runs the smoke test and the large upload, and checks that the page is served. Both jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions.
+GitHub Actions runs all of them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other builds the OpenSearch image, starts it with an admin password made for the run and masked in the logs, and runs the setup script. Then it starts the API and the page from the compose file, runs the smoke test and the large upload, checks that the page is served, and runs the restart test. Both jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions.
 
 Every two months Dependabot opens pull requests to `develop` for new versions of bun in the images, of the packages and of the Actions (`.github/dependabot.yml`).
 
@@ -101,10 +107,10 @@ Every two months Dependabot opens pull requests to `develop` for new versions of
 
 - `backend/`: the NestJS API (the search controller over a `SearchService`, the OpenSearch client and its error filter, request validation).
 - `frontend/`: the React page (PDF upload, search as you type).
-- `scripts/`: the setup script, the smoke test with its sample PDF, the large upload test with the script that writes its PDF, and the script that prints the bun version the Dockerfiles pin.
+- `scripts/`: the setup script, the smoke test with its sample PDF, the large upload test with the script that writes its PDF, the restart test, and the script that prints the bun version the Dockerfiles pin.
 - `Dockerfile`: OpenSearch 3.10.1 with the ingest-attachment plugin and API keys on.
 - `backend/Dockerfile`, `frontend/Dockerfile`: the API on bun, and the page built by Vite on bun and served by nginx. Both build from the repo root.
-- `docker-compose.yml`: a single OpenSearch node, the API and the page.
+- `docker-compose.yml`: a single OpenSearch node with its data volume, the API and the page.
 - `.github/workflows/ci.yml`: the two CI jobs.
 
 ## License
