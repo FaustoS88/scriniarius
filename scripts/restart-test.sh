@@ -4,15 +4,19 @@
 set -eu
 cd "$(dirname "$0")"
 set -a; . ../.env; set +a
-api=${API_URL:-http://localhost:3000}
+# Always the local API: this test restarts the local stack, so it checks that stack and not one at API_URL
+api=http://localhost:3000
 os=https://localhost:9200
 id="restart-$(date +%s)-$$"
 old_key=$OPENSEARCH_API_KEY
+# The key the running API was started with
+api_key=$old_key
 
-# Deletes this run's document at exit, with the key .env holds by then
+# At exit, deletes this run's document with the key .env holds by then, and restarts the API if that key is not the one it runs with
 cleanup() {
   (set -a; . ../.env; set +a
-   curl -sk -o /dev/null -X DELETE -H "Authorization: ApiKey $OPENSEARCH_API_KEY" "$os/documents/_doc/$id?refresh")
+   curl -sk -o /dev/null -X DELETE -H "Authorization: ApiKey $OPENSEARCH_API_KEY" "$os/documents/_doc/$id?refresh"
+   [ "$OPENSEARCH_API_KEY" = "$api_key" ] || (cd .. && docker compose up -d api))
 }
 trap cleanup EXIT
 
@@ -38,5 +42,6 @@ set -a; . ../.env; set +a
 s=$(key_status "$old_key"); [ "$s" = 401 ] || { echo "restart test failed: the key from before the restart answered $s, not 401" >&2; exit 1; }
 s=$(key_status "$OPENSEARCH_API_KEY"); [ "$s" = 200 ] || { echo "restart test failed: the new key answered $s, not 200" >&2; exit 1; }
 (cd .. && docker compose up -d --wait)
+api_key=$OPENSEARCH_API_KEY
 api_up
 echo "restart test passed: $id found after docker compose down and up, and the key from before the restart revoked"
