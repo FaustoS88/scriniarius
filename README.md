@@ -109,4 +109,6 @@ Every two months Dependabot opens pull requests to `develop` for new versions of
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+AGPL-3.0-only, see [LICENSE](LICENSE).
+
+Copyright (c) 2025 FaustoS88
