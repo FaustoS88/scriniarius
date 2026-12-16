@@ -67,6 +67,8 @@ The API checks OpenSearch and its key when it starts and stops there if either f
 
 OpenSearch keeps its data in a Docker volume, `opensearch-data`, which `docker volume ls` lists with the compose project's name in front: `scriniarius_opensearch-data` in a clone named scriniarius. The index, the ingest pipeline, the admin user and the API's key all live there, so the documents survive `docker compose down` and `up`, and a rebuild of the OpenSearch image. `docker compose down -v` deletes the volume and every document in it; the next `up` starts from an empty cluster, and the setup script has to run again (its note that the previous key was not revoked is expected then).
 
+A stack that ran with an earlier `docker-compose.yml`, one without this volume, kept its data inside the OpenSearch container. The first `docker compose up` with this file replaces that container and starts from an empty cluster, as after `docker compose down -v`: run the setup script, restart the API with `docker compose up -d`, and upload the documents again.
+
 The admin password is set only on the first start with an empty volume. From then on it stays the one `.env` held at that moment: editing `.env` does not change it, and with a different password there the health check and the setup script cannot log in.
 
 The key lasts 30 days. Run the setup script again before then to replace it; `docker compose up -d` then restarts the API with the new one.
