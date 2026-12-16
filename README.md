@@ -65,7 +65,11 @@ The API checks OpenSearch and its key when it starts and stops there if either f
 ./scripts/smoke-test.sh
 ```
 
-The OpenSearch image is built with `docker build`, not by compose, because a new image means a new OpenSearch container, and the compose file has no volumes: a new container starts without the index and the key. After `docker compose down`, or after rebuilding that image, bring OpenSearch up and run the setup script again (its note that the previous key was not revoked is expected then) before `docker compose up -d`. Run the script again within 30 days as well, to replace the key; `docker compose up -d` then restarts the API with the new one.
+OpenSearch keeps its data in a Docker volume, `opensearch-data`, which `docker volume ls` lists with the compose project's name in front: `scriniarius_opensearch-data` in a clone named scriniarius. The index, the ingest pipeline, the admin user and the API's key all live there, so the documents survive `docker compose down` and `up`, and a rebuild of the OpenSearch image. `docker compose down -v` deletes the volume and every document in it; the next `up` starts from an empty cluster, and the setup script has to run again (its note that the previous key was not revoked is expected then).
+
+The admin password is set only on the first start with an empty volume. From then on it stays the one `.env` held at that moment: editing `.env` does not change it, and with a different password there the health check and the setup script cannot log in.
+
+The key lasts 30 days. Run the setup script again before then to replace it; `docker compose up -d` then restarts the API with the new one.
 
 The page calls the API at `http://localhost:3000`. The address is fixed in its JavaScript when the page is built, so to call the API somewhere else, set `VITE_API_URL=https://api.example.com` in `.env`, where compose reads it for every later build too, and rebuild the page with `docker compose up -d --build page`.
 
@@ -104,7 +108,7 @@ Every two months Dependabot opens pull requests to `develop` for new versions of
 - `scripts/`: the setup script, the smoke test with its sample PDF, the large upload test with the script that writes its PDF, and the script that prints the bun version the Dockerfiles pin.
 - `Dockerfile`: OpenSearch 3.10.1 with the ingest-attachment plugin and API keys on.
 - `backend/Dockerfile`, `frontend/Dockerfile`: the API on bun, and the page built by Vite on bun and served by nginx. Both build from the repo root.
-- `docker-compose.yml`: a single OpenSearch node, the API and the page.
+- `docker-compose.yml`: a single OpenSearch node with its data volume, the API and the page.
 - `.github/workflows/ci.yml`: the two CI jobs.
 
 ## License

@@ -1,7 +1,11 @@
 services:
   opensearch:
-    # Built from the root Dockerfile with docker build, not by compose: a rebuild here would recreate the container and wipe the index and the key
+    # Built from the root Dockerfile with docker build
     image: scriniarius-opensearch:latest
+    # The index, the pipeline, the admin user and the API's key live in this volume, so they outlive docker compose down and a rebuilt image;
+    # docker compose down -v deletes them. The admin password is the one .env held when the volume was created: editing .env later does not change it
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
     environment:
       - discovery.type=single-node
       # The API sends a file as base64 in one JSON string: 50 MiB is about 70 million characters, past OpenSearch's default of 50 million
@@ -35,3 +39,6 @@ services:
       - "5173:80"
     depends_on:
       - api
+
+volumes:
+  opensearch-data:
