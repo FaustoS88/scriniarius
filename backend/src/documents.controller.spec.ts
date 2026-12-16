@@ -1,0 +1,130 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+} from 'bun:test';
+import { INestApplication, NotFoundException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { Client } from '@opensearch-project/opensearch';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { AppModule } from './app.module';
+import { SearchService } from './search.service';
+
+// Reads any answer as bytes, whatever its type
+function bytes(
+  res: request.Response,
+  done: (e: Error | null, b: Buffer) => void,
+) {
+  const chunks: Buffer[] = [];
+  res.on('data', (chunk: Buffer) => chunks.push(chunk));
+  res.on('end', () => done(null, Buffer.concat(chunks)));
+}
+
+// The real module over HTTP, with the service faked and files in a temporary folder
+describe('DocumentsController', () => {
+  const service = { original: mock(), deleteDocument: mock() };
+  const dir = mkdtempSync(join(tmpdir(), 'scriniarius-served-'));
+  let app: INestApplication<App>;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(Client)
+      .useValue({})
+      .overrideProvider(SearchService)
+      .useValue(service)
+      .compile();
+    app = moduleRef.createNestApplication({ logger: false });
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+    rmSync(dir, { recursive: true });
+  });
+  beforeEach(() => Object.values(service).forEach((fn) => fn.mockReset()));
+
+  function serve(name: string, content: string) {
+    const path = join(dir, 'stored');
+    writeFileSync(path, content);
+    service.original.mockResolvedValue({ name, path });
+  }
+
+  it('serves a PDF inline as application/pdf, under its original name, with nosniff', async () => {
+    serve('report.pdf', '%PDF-1.4 the aardvark');
+
+    const res = await request(app.getHttpServer())
+      .get('/documents/report/file')
+      .buffer(true)
+      .parse(bytes)
+      .expect(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['content-disposition']).toBe(
+      `inline; filename="report.pdf"; filename*=UTF-8''report.pdf`,
+    );
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['content-length']).toBe('21');
+    expect((res.body as Buffer).toString()).toBe('%PDF-1.4 the aardvark');
+    expect(service.original).toHaveBeenCalledWith('report');
+  });
+
+  it('serves any other file as an application/octet-stream attachment, with nosniff', async () => {
+    serve('page.html', '<script>alert(1)</script>');
+
+    const res = await request(app.getHttpServer())
+      .get('/documents/page/file')
+      .buffer(true)
+      .parse(bytes)
+      .expect(200);
+    expect(res.headers['content-type']).toBe('application/octet-stream');
+    expect(res.headers['content-disposition']).toBe(
+      `attachment; filename="page.html"; filename*=UTF-8''page.html`,
+    );
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('gives a name that is not ASCII in full as UTF-8, and in ASCII beside it', async () => {
+    serve(`ricevuta è "1".pdf`, '%PDF-1.4');
+
+    const res = await request(app.getHttpServer())
+      .get('/documents/receipt/file')
+      .expect(200);
+    expect(res.headers['content-disposition']).toBe(
+      `inline; filename="ricevuta _ _1_.pdf"; filename*=UTF-8''ricevuta%20%C3%A8%20%221%22.pdf`,
+    );
+  });
+
+  it('passes an id holding / sent as %2F to the service whole', async () => {
+    serve('report.pdf', '%PDF-1.4');
+
+    await request(app.getHttpServer())
+      .get('/documents/a%2F..%2Fb/file')
+      .expect(200);
+    expect(service.original).toHaveBeenCalledWith('a/../b');
+  });
+
+  it('answers 404 when the document has no file', async () => {
+    service.original.mockRejectedValue(new NotFoundException());
+
+    await request(app.getHttpServer())
+      .get('/documents/note-1/file')
+      .expect(404);
+    expect(service.original).toHaveBeenCalledWith('note-1');
+  });
+
+  it('deletes one document and answers with its id', async () => {
+    service.deleteDocument.mockResolvedValue({ deleted: 'a/b' });
+
+    await request(app.getHttpServer())
+      .delete('/documents/a%2Fb')
+      .expect(200, { deleted: 'a/b' });
+    expect(service.deleteDocument).toHaveBeenCalledWith('a/b');
+  });
+});

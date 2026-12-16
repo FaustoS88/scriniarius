@@ -1,0 +1,66 @@
+import {
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Param,
+  StreamableFile,
+} from '@nestjs/common';
+import {
+  ApiInternalServerErrorResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiTooManyRequestsResponse,
+} from '@nestjs/swagger';
+import { createReadStream } from 'node:fs';
+import { SearchService } from './search.service';
+
+// The name in ASCII for older clients and in full as UTF-8 (RFC 6266)
+function disposition(type: 'inline' | 'attachment', name: string): string {
+  const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, '_');
+  const utf8 = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `${type}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
+}
+
+@Controller('documents')
+export class DocumentsController {
+  constructor(private readonly searchService: SearchService) {}
+
+  // A PDF opens in the browser; anything else downloads, so an uploaded HTML page never runs from the API's address
+  @Get(':id/file')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @ApiOkResponse({
+    description:
+      'The uploaded file under its original name: a PDF inline, anything else as an attachment',
+  })
+  @ApiNotFoundResponse({
+    description: 'No such document, or one without a stored file',
+  })
+  @ApiTooManyRequestsResponse({ description: 'OpenSearch is busy, try again' })
+  @ApiInternalServerErrorResponse({ description: 'OpenSearch failed' })
+  async file(@Param('id') id: string): Promise<StreamableFile> {
+    const { name, path } = await this.searchService.original(id);
+    const file = Bun.file(path);
+    const pdf = (await file.slice(0, 5).text()) === '%PDF-';
+    return new StreamableFile(createReadStream(path), {
+      type: pdf ? 'application/pdf' : 'application/octet-stream',
+      disposition: disposition(pdf ? 'inline' : 'attachment', name),
+      length: file.size,
+    });
+  }
+
+  @Delete(':id')
+  @ApiOkResponse({
+    description: 'The document and its file are gone',
+    schema: { example: { deleted: 'harbour' } },
+  })
+  @ApiNotFoundResponse({ description: 'No such document' })
+  @ApiTooManyRequestsResponse({ description: 'OpenSearch is busy, try again' })
+  @ApiInternalServerErrorResponse({ description: 'OpenSearch failed' })
+  deleteDocument(@Param('id') id: string): Promise<{ deleted: string }> {
+    return this.searchService.deleteDocument(id);
+  }
+}

@@ -23,7 +23,7 @@ import {
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import { IndexDocumentDto } from './dto/index-document.dto';
-import { SearchService } from './search.service';
+import { SearchService, type Upload } from './search.service';
 
 // A file of this size is taken; one byte more and multer cuts it, and Nest answers 413
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -71,6 +71,8 @@ export class SearchController {
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: MAX_FILE_BYTES, ...FIELD_LIMITS },
+      // Browsers and curl send the file's name as UTF-8; multer reads it as latin1 unless told
+      defParamCharset: 'utf8',
     }),
   )
   @ApiConsumes('multipart/form-data', 'application/json')
@@ -89,13 +91,13 @@ export class SearchController {
   @ApiInternalServerErrorResponse({ description: 'OpenSearch failed' })
   indexDoc(
     @Body() doc: IndexDocumentDto,
-    @UploadedFile() file?: { buffer: Buffer },
+    @UploadedFile() file?: Upload,
   ): Promise<{ indexed: string }> {
-    return this.searchService.index(doc, file?.buffer);
+    return this.searchService.index(doc, file);
   }
 
   @Delete('index')
-  @ApiOkResponse({ description: 'The index is gone' })
+  @ApiOkResponse({ description: 'The index and every stored file are gone' })
   @ApiTooManyRequestsResponse({ description: 'OpenSearch is busy, try again' })
   @ApiInternalServerErrorResponse({
     description: 'OpenSearch failed, also when there is no index to drop',

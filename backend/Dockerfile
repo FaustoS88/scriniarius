@@ -12,6 +12,8 @@ WORKDIR /app
 COPY backend/package.json backend/bun.lock ./
 RUN bun install --frozen-lockfile --production
 COPY --from=build /app/backend/dist dist
+# The files volume mounts here: a new named volume takes this directory's owner, so the API can write to it
+RUN mkdir files && chown bun:bun files
 USER bun
 EXPOSE 3000
 CMD ["bun", "dist/main.js"]

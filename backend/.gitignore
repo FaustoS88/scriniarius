@@ -1,5 +1,8 @@
 # compiled output
 /dist
+
+# Uploaded files, kept by the API in development
+/files
 /node_modules
 /build
 

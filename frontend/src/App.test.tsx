@@ -70,6 +70,30 @@ it('shows the start of the text, and Untitled, for a hit with no highlight and n
   expect(container.querySelector('.snippet')?.textContent).toBe('word '.repeat(50).trim().slice(0, 160));
 });
 
+it('links a result with a file to it, with the id encoded, and leaves one without a file as text', async () => {
+  answer(200, [{ ...pdf, _id: 'a/b', _source: { ...pdf._source, original: { name: 'report.pdf', size: 21, sha256: 'abc' } } }, note]);
+  render(<App />);
+  search('aardvark');
+
+  const link = await screen.findByRole('link', { name: 'report.pdf' });
+  expect(link.getAttribute('href')).toBe('http://localhost:3000/documents/a%2Fb/file');
+  expect(screen.getByText('Field notes').closest('a')).toBeNull();
+  expect(screen.getAllByRole('link')).toHaveLength(1);
+});
+
+it('gives no link to a document with a file whose id is . or ..', async () => {
+  const original = { name: 'report.pdf', size: 21, sha256: 'abc' };
+  answer(200, [
+    { ...pdf, _id: '.', _source: { ...pdf._source, title: 'dot', original } },
+    { ...pdf, _id: '..', _source: { ...pdf._source, title: 'dots', original } },
+  ]);
+  render(<App />);
+  search('aardvark');
+
+  expect(await screen.findByText('dots')).toBeTruthy();
+  expect(screen.queryAllByRole('link')).toHaveLength(0);
+});
+
 it('says so when nothing matches', async () => {
   answer(200, []);
   render(<App />);

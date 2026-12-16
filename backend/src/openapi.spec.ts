@@ -37,12 +37,17 @@ describe('OpenAPI', () => {
     expect(res.text).toContain('swagger-ui');
   });
 
-  it('describes the three routes and nothing else', () => {
+  it('describes the five routes and nothing else', () => {
     expect(
       Object.entries(doc.paths).map(
         ([path, ops]) => `${Object.keys(ops).sort().join(',')} ${path}`,
       ),
-    ).toEqual(['get /search', 'delete,post /search/index']);
+    ).toEqual([
+      'get /search',
+      'delete,post /search/index',
+      'get /documents/{id}/file',
+      'delete /documents/{id}',
+    ]);
   });
 
   it('gives the words and the paging of a search as optional query parameters', () => {
@@ -99,6 +104,18 @@ describe('OpenAPI', () => {
     ]);
     expect(answers(doc.paths['/search/index'].delete)).toEqual([
       '200',
+      '429',
+      '500',
+    ]);
+    expect(answers(doc.paths['/documents/{id}/file'].get)).toEqual([
+      '200',
+      '404',
+      '429',
+      '500',
+    ]);
+    expect(answers(doc.paths['/documents/{id}'].delete)).toEqual([
+      '200',
+      '404',
       '429',
       '500',
     ]);

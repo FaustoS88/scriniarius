@@ -3,14 +3,13 @@
 # OpenSearch's default of 50 million in one string, so this fails if the compose file stops raising opensearch.xcontent.string.length.max.
 set -eu
 cd "$(dirname "$0")"
-set -a; . ../.env; set +a
 api=${API_URL:-http://localhost:3000}
 id="large-$(date +%s)-$$"
 pdf=$(mktemp)
 
 cleanup() {
   rm -f "$pdf"
-  curl -sk -o /dev/null -X DELETE -H "Authorization: ApiKey $OPENSEARCH_API_KEY" "https://localhost:9200/documents/_doc/$id?refresh"
+  curl -s -o /dev/null -X DELETE "$api/documents/$id"
 }
 trap cleanup EXIT
 

@@ -76,6 +76,8 @@ jobs:
         run: ./scripts/large-upload-test.sh
       - name: The page is served
         run: curl -sf http://localhost:5173 | grep -q '<title>scriniarius</title>'
+      - name: Download, replace and delete a file
+        run: ./scripts/file-test.sh
       - name: Restart the stack, find a document indexed before it, then replace the key
         run: ./scripts/restart-test.sh
       # The restart test writes a new key to .env: masked even when the test fails, before the logs below
@@ -84,6 +86,18 @@ jobs:
         run: |
           set -a; . ./.env; set +a
           [ -z "${OPENSEARCH_API_KEY:-}" ] || echo "::add-mask::$OPENSEARCH_API_KEY"
+      # Near the end, since it drops the index
+      - name: Drop the index and find no file left
+        run: |
+          curl -sSf -o /dev/null http://localhost:3000/search/index -F id=last -F file=@scripts/fixtures/sample.pdf
+          [ -n "$(docker compose exec -T api ls /app/files)" ] || { echo "the upload left no file" >&2; exit 1; }
+          curl -sSf -o /dev/null -X DELETE http://localhost:3000/search/index
+          [ -z "$(docker compose exec -T api ls -A /app/files)" ] || { echo "files were left after the index was dropped" >&2; exit 1; }
+      # The API creates the index again from the template, so a first file name that looks like a date leaves the field as text
+      - name: Index a file named like a date, then another, into the index made again
+        run: |
+          curl -sSf -o /dev/null http://localhost:3000/search/index -F id=dated -F 'file=@scripts/fixtures/sample.pdf;filename=2026-01-01'
+          curl -sSf -o /dev/null http://localhost:3000/search/index -F id=named -F file=@scripts/fixtures/sample.pdf
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 100 || true

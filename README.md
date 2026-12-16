@@ -10,7 +10,9 @@ Upload PDFs and search their text. A NestJS API, run by bun, sends each file thr
 
 ## How it works
 
-The page posts each PDF to `POST /search/index` as multipart, with the file name as its title. The API checks the fields that come with the file, rejecting any it does not know, turns the file into base64 and indexes the document into the `documents` index through the `attachments` ingest pipeline. The pipeline extracts the text into `attachment.content` and drops the base64, so search hits stay light. A document without a file, with just a title, body and tags, can also come as JSON and is indexed as it is.
+The page posts each PDF to `POST /search/index` as multipart, with the file name as its title. The API checks the fields that come with the file, rejecting any it does not know, turns the file into base64 and indexes the document into the `documents` index through the `attachments` ingest pipeline. The pipeline extracts the text into `attachment.content` and drops the base64, so search hits stay light. A document without a file, with just a title, body and tags, can also come as JSON and is indexed as it is. A document sent without an id gets a UUID, which the answer carries.
+
+The API also keeps each uploaded file, in a volume of its own, and records its name, size and SHA-256 with the document. `GET /documents/:id/file` serves it under its original name: a PDF opens in the browser, any other file downloads. On the page, the title of a result with a file links to it. Indexing an id again with another file replaces its file, and without a file removes it.
 
 As you type, the page waits for a 300 ms pause, then calls `GET /search?q=...`. The API runs a `simple_query_string` over every field and finds the documents that have all the words of the query. The page shows each hit with a short excerpt of its text. When the text has the matched words, the excerpt is taken around them and marks them; otherwise it is the start of the text. Before the first upload the answer is an empty list.
 
@@ -21,7 +23,7 @@ curl -F file=@report.pdf -F title=report.pdf -F tags=sea -F tags=harbour http://
 curl 'http://localhost:3000/search?q=harbour'
 ```
 
-`DELETE /search/index` drops the index. `http://localhost:3000/docs` describes the three routes in OpenAPI, with their parameters, the JSON and multipart bodies and the error answers, and lets you try each one; `/docs-json` serves the same document.
+`DELETE /documents/:id` deletes one document and its file, and `DELETE /search/index` drops the index and every file. `http://localhost:3000/docs` describes the five routes in OpenAPI, with their parameters, the JSON and multipart bodies and the error answers, and lets you try each one; `/docs-json` serves the same document.
 
 ## Limits
 
@@ -40,6 +42,7 @@ When OpenSearch is too busy to take a document, for instance with two large uplo
 - OpenSearch errors carry the request with its `Authorization` header, so the API logs only their name, status and message.
 - Secrets live in `.env`, which git ignores and `.dockerignore` keeps out of image builds; compose passes each container only what it needs, the admin password to OpenSearch and the key to the API. `.env.example` has empty values.
 - OpenSearch is pinned to 3.10.1 (API keys need 3.7 or later), and the image turns API keys on before the security index is first created: the build fails if that edit does not land.
+- Only a PDF, recognized by its first bytes, is served inline; any other file is served as an attachment, and every file with `X-Content-Type-Options: nosniff`, so an uploaded HTML page never runs from the API's address. Each file is named after the SHA-256 of its document's id and of its content, so no id reaches outside the files directory.
 - This setup is for local development: OpenSearch serves the demo certificate it ships with, signed by its own demo CA, and the API's client accepts it without checking it.
 
 ## Run it locally
@@ -54,7 +57,7 @@ cp .env.example .env    # set OPENSEARCH_INITIAL_ADMIN_PASSWORD: a strong passwo
 
 docker build -t scriniarius-opensearch:latest .
 docker compose up -d --wait opensearch    # OpenSearch on https://localhost:9200, once it answers
-./scripts/setup-opensearch.sh             # the ingest pipeline and the API's key, written to .env
+./scripts/setup-opensearch.sh             # the ingest pipeline, the index template and the API's key, written to .env
 
 docker compose up -d --build              # the API on port 3000 and the page on http://localhost:5173
 ```
@@ -65,7 +68,7 @@ The API checks OpenSearch and its key when it starts and stops there if either f
 ./scripts/smoke-test.sh
 ```
 
-OpenSearch keeps its data in a Docker volume, `opensearch-data`, which `docker volume ls` lists with the compose project's name in front: `scriniarius_opensearch-data` in a clone named scriniarius. The index, the ingest pipeline, the admin user and the API's key all live there, so the documents survive `docker compose down` and `up`, and a rebuild of the OpenSearch image. `docker compose down -v` deletes the volume and every document in it; the next `up` starts from an empty cluster, and the setup script has to run again (its note that the previous key was not revoked is expected then).
+OpenSearch keeps its data in a Docker volume, `opensearch-data`, which `docker volume ls` lists with the compose project's name in front: `scriniarius_opensearch-data` in a clone named scriniarius. The index, the ingest pipeline, the admin user and the API's key all live there, so the documents survive `docker compose down` and `up`, and a rebuild of the OpenSearch image. The API keeps the uploaded files in a second volume, `files-data`. `docker compose down -v` deletes both volumes, every document and every file; the next `up` starts from an empty cluster, and the setup script has to run again (its note that the previous key was not revoked is expected then).
 
 A stack that ran with an earlier `docker-compose.yml`, one without this volume, kept its data inside the OpenSearch container. The first `docker compose up` with this file replaces that container and starts from an empty cluster, as after `docker compose down -v`: run the setup script, restart the API with `docker compose up -d`, and upload the documents again.
 
@@ -93,24 +96,24 @@ Vite reads `VITE_API_URL` there too: `VITE_API_URL=http://localhost:3001 bun run
 
 ## Tests
 
-`cd backend && bun test` runs without OpenSearch. The unit tests of `SearchService` use a fake OpenSearch client, and the HTTP tests build the API from its real module with the service faked, to check the routes, paging, validation, the answers to OpenSearch errors and the OpenAPI document.
+`cd backend && bun test` runs without OpenSearch. The unit tests of `SearchService` use a fake OpenSearch client and a real files directory in a temporary folder, and the HTTP tests build the API from its real module with the service faked, to check the routes, paging, validation, the answers to OpenSearch errors, how files are served and the OpenAPI document.
 
-`cd frontend && bun test` renders the page in happy-dom with `fetch` faked. It checks the results, with the matched words marked and any other HTML shown as text, the empty and error states, `?q=` in the address and the upload.
+`cd frontend && bun test` renders the page in happy-dom with `fetch` faked. It checks the results, with the matched words marked and any other HTML shown as text, the link to a result's file, the empty and error states, `?q=` in the address and the upload.
 
-The smoke test above covers the rest against a real OpenSearch. `./scripts/large-upload-test.sh` uses bun to write a PDF of exactly 50 MiB, the largest the API takes, then uploads it and finds it by its text. Its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes. `./scripts/restart-test.sh` uploads the sample PDF, restarts the whole stack with `docker compose down` and `up`, and finds the PDF again with the same key. Then it runs the setup script, checks that the script revoked the key from before the restart and that only the new key works, and restarts the API with it.
+The smoke test above covers the rest against a real OpenSearch. `./scripts/large-upload-test.sh` uses bun to write a PDF of exactly 50 MiB, the largest the API takes, then uploads it and finds it by its text. Its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes. `./scripts/file-test.sh` uploads the sample PDF under an id holding `/`, downloads it, replaces it with another file and then with none, and deletes the document, counting the files in the API's container at each step. `./scripts/restart-test.sh` uploads the sample PDF, restarts the whole stack with `docker compose down` and `up`, and finds the PDF again with the same key and downloads the same bytes. Then it runs the setup script, checks that the script revoked the key from before the restart and that only the new key works, and restarts the API with it.
 
-GitHub Actions runs all of them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other builds the OpenSearch image, starts it with an admin password made for the run and masked in the logs, and runs the setup script. Then it starts the API and the page from the compose file, runs the smoke test and the large upload, checks that the page is served, and runs the restart test. Both jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions.
+GitHub Actions runs all of them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other builds the OpenSearch image, starts it with an admin password made for the run and masked in the logs, and runs the setup script. Then it starts the API and the page from the compose file, runs the smoke test and the large upload, checks that the page is served, runs the file test and the restart test, and last drops the index and checks that no file is left. Both jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions.
 
 Every two months Dependabot opens pull requests to `develop` for new versions of bun in the images, of the packages and of the Actions (`.github/dependabot.yml`).
 
 ## Layout
 
-- `backend/`: the NestJS API (the search controller over a `SearchService`, the OpenSearch client and its error filter, request validation).
+- `backend/`: the NestJS API (the search controller over a `SearchService`, the documents controller that serves and deletes one document, the files service, the OpenSearch client and its error filter, request validation).
 - `frontend/`: the React page (PDF upload, search as you type).
-- `scripts/`: the setup script, the smoke test with its sample PDF, the large upload test with the script that writes its PDF, the restart test, and the script that prints the bun version the Dockerfiles pin.
+- `scripts/`: the setup script, the smoke test with its sample PDF, the large upload test with the script that writes its PDF, the file test, the restart test, and the script that prints the bun version the Dockerfiles pin.
 - `Dockerfile`: OpenSearch 3.10.1 with the ingest-attachment plugin and API keys on.
 - `backend/Dockerfile`, `frontend/Dockerfile`: the API on bun, and the page built by Vite on bun and served by nginx. Both build from the repo root.
-- `docker-compose.yml`: a single OpenSearch node with its data volume, the API and the page.
+- `docker-compose.yml`: a single OpenSearch node with its data volume, the API with its files volume, and the page.
 - `.github/workflows/ci.yml`: the two CI jobs.
 
 ## License

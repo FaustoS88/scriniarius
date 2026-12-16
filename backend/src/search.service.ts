@@ -1,12 +1,32 @@
-import { Injectable } from '@nestjs/common';
-import { Client } from '@opensearch-project/opensearch';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { Client, errors } from '@opensearch-project/opensearch';
+import { randomUUID } from 'node:crypto';
 import { IndexDocumentDto } from './dto/index-document.dto';
+import { FilesService } from './files.service';
 
 const INDEX = 'documents';
 
+// A file as multer gives it
+export interface Upload {
+  buffer: Buffer;
+  originalname: string;
+}
+
 @Injectable()
 export class SearchService {
-  constructor(private readonly client: Client) {}
+  // Uploads and deletes run one at a time, in the order they came: enough for one person's archive
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly client: Client,
+    private readonly files: FilesService,
+  ) {}
+
+  private inTurn<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(task);
+    this.queue = result.catch(() => {});
+    return result;
+  }
 
   // All the words of q in any field, or every document when q is empty
   async search(q: string, from: number, size: number): Promise<any[]> {
@@ -40,23 +60,84 @@ export class SearchService {
   }
 
   // The attachments pipeline extracts the text of the file, which it reads as base64 from `data`; refresh makes the document searchable at once
-  // Without an id OpenSearch makes a unique one, which the answer carries
-  async index(
-    doc: IndexDocumentDto,
-    file?: Buffer,
-  ): Promise<{ indexed: string }> {
-    const response = await this.client.index({
-      index: INDEX,
-      id: doc.id,
-      body: file ? { ...doc, data: file.toString('base64') } : doc,
-      pipeline: 'attachments',
-      refresh: 'true',
+  // Writes the new file, points the document at it, then deletes the id's older files
+  index(doc: IndexDocumentDto, file?: Upload): Promise<{ indexed: string }> {
+    return this.inTurn(async () => {
+      const id = doc.id ?? randomUUID();
+      let stored: { hash: string; written: boolean } | undefined;
+      let body: object = doc;
+      if (file) {
+        stored = await this.files.store(id, file.buffer);
+        body = {
+          ...doc,
+          data: file.buffer.toString('base64'),
+          original: {
+            name: file.originalname,
+            size: file.buffer.length,
+            sha256: stored.hash,
+          },
+        };
+      }
+      try {
+        await this.client.index({
+          index: INDEX,
+          id,
+          body,
+          pipeline: 'attachments',
+          refresh: 'true',
+        });
+      } catch (error) {
+        // A file that was already there may be the one the current document points at
+        if (stored?.written) await this.files.removeOne(id, stored.hash);
+        throw error;
+      }
+      await this.files.remove(id, stored?.hash);
+      return { indexed: id };
     });
-    return { indexed: response.body._id };
   }
 
-  async deleteIndex(): Promise<any> {
-    const response = await this.client.indices.delete({ index: INDEX });
-    return response.body;
+  // Where a document's file is, and its original name; 404 when there is no such document or it has no file
+  async original(id: string): Promise<{ name: string; path: string }> {
+    const { body } = await this.client.get(
+      { index: INDEX, id, _source_includes: 'original' },
+      { ignore: [404] },
+    );
+    const source = body._source as
+      { original?: { name: string; sha256: string } } | undefined;
+    const original = source?.original;
+    // The hash comes from the index: only a SHA-256 names a file
+    if (!original || !/^[0-9a-f]{64}$/.test(original.sha256))
+      throw new NotFoundException();
+    const path = this.files.path(id, original.sha256);
+    if (!(await Bun.file(path).exists())) throw new NotFoundException();
+    return { name: original.name, path };
+  }
+
+  // The document, then its files; 404 when there was no such document, after deleting any file left of it
+  deleteDocument(id: string): Promise<{ deleted: string }> {
+    return this.inTurn(async () => {
+      const { statusCode } = await this.client.delete(
+        { index: INDEX, id, refresh: 'true' },
+        { ignore: [404] },
+      );
+      await this.files.remove(id);
+      if (statusCode === 404) throw new NotFoundException();
+      return { deleted: id };
+    });
+  }
+
+  // The index, then every file; the files are cleared even when the index is already gone, so a retry still empties the directory
+  deleteIndex(): Promise<any> {
+    return this.inTurn(async () => {
+      const response = await this.client.indices
+        .delete({ index: INDEX })
+        .catch(async (error: unknown) => {
+          if (error instanceof errors.ResponseError && error.statusCode === 404)
+            await this.files.clear();
+          throw error;
+        });
+      await this.files.clear();
+      return response.body;
+    });
   }
 }
