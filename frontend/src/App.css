@@ -107,6 +107,16 @@ header h1 {
   overflow-wrap: anywhere;
 }
 
+a.title {
+  color: inherit;
+  text-decoration-color: #e4c9bf;
+  text-underline-offset: 0.2em;
+}
+
+a.title:hover {
+  color: #8c2f1b;
+}
+
 .type {
   padding: 0.05rem 0.5rem;
   font-size: 0.75rem;

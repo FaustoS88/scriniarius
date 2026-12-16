@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import './App.css';
+import { API_URL } from './api';
 import { useSearch, type SearchHit } from './useSearch';
 import { PdfUploader } from './components/PdfUploader';
 
@@ -21,6 +22,12 @@ function fileType(hit: SearchHit): string {
   const type = hit._source.attachment?.content_type?.split(';')[0];
   if (!type) return 'note';
   return type === 'application/pdf' ? 'PDF' : type;
+}
+
+// An id that is exactly . or .. cannot be reached in a URL path, so its document gets no link
+function fileUrl(hit: SearchHit): string | undefined {
+  if (!hit._source.original || hit._id === '.' || hit._id === '..') return undefined;
+  return `${API_URL}/documents/${encodeURIComponent(hit._id)}/file`;
 }
 
 function App() {
@@ -58,10 +65,18 @@ function App() {
       <ul className="results">
         {results.map(hit => {
           const snippet = snippetOf(hit);
+          const title = hit._source.title ?? 'Untitled';
+          const url = fileUrl(hit);
           return (
             <li key={hit._id} className="result">
               <div className="result-head">
-                <span className="title">{hit._source.title ?? 'Untitled'}</span>
+                {url ? (
+                  <a className="title" href={url} target="_blank">
+                    {title}
+                  </a>
+                ) : (
+                  <span className="title">{title}</span>
+                )}
                 <span className="type">{fileType(hit)}</span>
               </div>
               {snippet && (
