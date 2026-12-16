@@ -14,7 +14,7 @@ import { ApiResponse, Client, errors } from '@opensearch-project/opensearch';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './app.module';
-import { SearchService } from './search.service';
+import { SearchService, type Upload } from './search.service';
 
 // An OpenSearch error as the client throws it, with the request's Authorization header inside
 function openSearchError(statusCode: number, body: unknown) {
@@ -110,9 +110,21 @@ describe('SearchController', () => {
       .field('title', 'harbour.pdf')
       .attach('file', Buffer.from('%PDF-1.4 harbour'), 'harbour.pdf')
       .expect(201, { indexed: 'harbour' });
-    const [doc, file] = service.index.mock.calls[0] as [object, Buffer];
+    const [doc, file] = service.index.mock.calls[0] as [object, Upload];
     expect({ ...doc }).toEqual({ id: 'harbour', title: 'harbour.pdf' });
-    expect(file.toString()).toBe('%PDF-1.4 harbour');
+    expect(file.buffer.toString()).toBe('%PDF-1.4 harbour');
+    expect(file.originalname).toBe('harbour.pdf');
+  });
+
+  it("keeps a file's name that is not ASCII as it was sent", async () => {
+    service.index.mockResolvedValue({ indexed: 'receipt' });
+
+    await request(app.getHttpServer())
+      .post('/search/index')
+      .attach('file', Buffer.from('%PDF-1.4'), 'ricevuta è €.pdf')
+      .expect(201);
+    const [, file] = service.index.mock.calls[0] as [object, Upload];
+    expect(file.originalname).toBe('ricevuta è €.pdf');
   });
 
   it.each([
@@ -164,8 +176,8 @@ describe('SearchController', () => {
       .post('/search/index')
       .attach('file', Buffer.alloc(50 * 1024 * 1024), 'big.pdf')
       .expect(201);
-    const [, file] = service.index.mock.calls[0] as [object, Buffer];
-    expect(file.length).toBe(50 * 1024 * 1024);
+    const [, file] = service.index.mock.calls[0] as [object, Upload];
+    expect(file.buffer.length).toBe(50 * 1024 * 1024);
   });
 
   it('answers 413 to a file over 50 MiB', async () => {
@@ -192,6 +204,14 @@ describe('SearchController', () => {
     [
       'a file as base64 inside JSON',
       { title: 'harbour.pdf', data: 'JVBERi0=' },
+    ],
+    // The API sets them itself from the uploaded file
+    [
+      "the file's fields",
+      {
+        title: 'harbour.pdf',
+        original: { name: 'harbour.pdf', size: 5, sha256: 'abc' },
+      },
     ],
   ])('answers 400 to a document with %s', async (_case, doc) => {
     await request(app.getHttpServer())

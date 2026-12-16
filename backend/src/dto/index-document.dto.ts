@@ -12,7 +12,7 @@ import {
 export class IndexDocumentDto {
   @ApiPropertyOptional({
     description:
-      'Leave it out and OpenSearch makes a unique one; an id that is empty, only spaces, not valid Unicode or over 512 bytes in UTF-8 gets 400',
+      'Leave it out and the API makes a UUID; an id that is empty, only spaces, not valid Unicode or over 512 bytes in UTF-8 gets 400',
     example: 'harbour',
   })
   @IsOptional()
