@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "description": "The scriniarius API: uploads PDFs into OpenSearch and searches their text",
   "private": true,
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\"",
