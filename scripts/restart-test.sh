@@ -1,5 +1,6 @@
 #!/bin/sh
-# Uploads scripts/fixtures/sample.pdf, restarts the whole stack with docker compose down and up, and finds the PDF again with the same key.
+# Uploads scripts/fixtures/sample.pdf under an id holding /, restarts the whole stack with docker compose down and up, then finds the PDF again
+# with the same key and downloads the same bytes from its file route.
 # Then replaces the key with the setup script, checks that the key from before the restart no longer works, and restarts the API with the new one.
 set -eu
 cd "$(dirname "$0")"
@@ -7,16 +8,18 @@ set -a; . ../.env; set +a
 # Always the local API: this test restarts the local stack, so it checks that stack and not one at API_URL
 api=http://localhost:3000
 os=https://localhost:9200
-id="restart-$(date +%s)-$$"
+id="restart/$(date +%s)-$$"
+# The id in a URL path
+enc="restart%2F${id#restart/}"
 old_key=$OPENSEARCH_API_KEY
 # The key the running API was started with
 api_key=$old_key
 
-# At exit, deletes this run's document with the key .env holds by then, and restarts the API if that key is not the one it runs with
+# At exit, restarts the API if .env holds a key other than the one it runs with, then deletes this run's document through it
 cleanup() {
   (set -a; . ../.env; set +a
-   curl -sk -o /dev/null -X DELETE -H "Authorization: ApiKey $OPENSEARCH_API_KEY" "$os/documents/_doc/$id?refresh"
-   [ "$OPENSEARCH_API_KEY" = "$api_key" ] || (cd .. && docker compose up -d api))
+   [ "$OPENSEARCH_API_KEY" = "$api_key" ] || (cd .. && docker compose up -d api)) || :
+  curl -s --retry 15 --retry-all-errors --retry-delay 2 -o /dev/null -X DELETE "$api/documents/$enc" || :
 }
 trap cleanup EXIT
 
@@ -35,6 +38,7 @@ curl -sSf -o /dev/null "$api/search/index" -F "id=$id" -F title=sample.pdf -F fi
 (cd .. && docker compose down && docker compose up -d --wait)
 api_up
 case $(curl -sSf "$api/search?q=aardvark") in *"\"_id\":\"$id\""*) ;; *) echo "restart test failed: the PDF $id was gone after docker compose down and up" >&2; exit 1 ;; esac
+curl -sSf "$api/documents/$enc/file" | cmp -s - fixtures/sample.pdf || { echo "restart test failed: the file of $id did not download the same bytes after docker compose down and up" >&2; exit 1; }
 
 notes=$(./setup-opensearch.sh 2>&1 >/dev/null) || { echo "$notes" >&2; exit 1; }
 case $notes in *"not revoked"*) echo "restart test failed: the setup script did not revoke the key from before the restart" >&2; exit 1 ;; esac

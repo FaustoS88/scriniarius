@@ -2,7 +2,6 @@
 # Uploads scripts/fixtures/sample.pdf through the backend, as the page does, then finds it by a word of its text.
 set -eu
 cd "$(dirname "$0")"
-set -a; . ../.env; set +a
 api=${API_URL:-http://localhost:3000}
 id="smoke-$(date +%s)-$$"
 text_id= twin_id= long_url=
@@ -11,13 +10,13 @@ text_id= twin_id= long_url=
 cleanup() {
   for d in "$id" "$text_id" "$twin_id" "$long_url"; do
     [ -n "$d" ] || continue
-    curl -sk -o /dev/null -X DELETE -H "Authorization: ApiKey $OPENSEARCH_API_KEY" "https://localhost:9200/documents/_doc/$d?refresh"
+    curl -s -o /dev/null -X DELETE "$api/documents/$d"
   done
 }
 trap cleanup EXIT
 
 curl -sSf "$api/search/index" -F "id=$id" -F title=sample.pdf -F file=@fixtures/sample.pdf >/dev/null
-# Two notes sent without an id: OpenSearch makes one for each, and the API answers with it
+# Two notes sent without an id: the API makes one for each and answers with it
 note() {
   curl -sSf -X POST "$api/search/index" -H 'Content-Type: application/json' \
     -d '{"title":"plain note","body":"an aardvark without a file"}' | sed -n 's/.*"indexed":"\([^"]*\)".*/\1/p'
