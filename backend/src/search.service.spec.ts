@@ -1,10 +1,16 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { NotFoundException } from '@nestjs/common';
-import { Client } from '@opensearch-project/opensearch';
+import { ApiResponse, Client, errors } from '@opensearch-project/opensearch';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { FilesService } from './files.service';
 import { SearchService } from './search.service';
 
@@ -14,6 +20,13 @@ const upload = (text: string, originalname = 'harbour.pdf') => ({
   buffer: Buffer.from(text),
   originalname,
 });
+const openSearchError = (statusCode: number) =>
+  new errors.ResponseError({
+    body: {},
+    statusCode,
+    headers: {},
+    meta: {},
+  } as unknown as ApiResponse);
 
 describe('SearchService', () => {
   const client = {
@@ -237,6 +250,24 @@ describe('SearchService', () => {
     );
   });
 
+  it('answers 404 when the stored hash is not a SHA-256, so no file outside the directory is served', () => {
+    const outside = join(tmpdir(), `scriniarius-outside-${Date.now()}`);
+    writeFileSync(outside, '%PDF-');
+    client.get.mockResolvedValue({
+      body: {
+        found: true,
+        _source: {
+          original: { name: 'x.pdf', sha256: `x/../../${basename(outside)}` },
+        },
+      },
+    });
+
+    expect(service.original('harbour')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    rmSync(outside);
+  });
+
   it('deletes a document, then its files', async () => {
     await service.index({ id: 'harbour' }, upload('%PDF-'));
     client.delete.mockResolvedValue({ statusCode: 200, body: {} });
@@ -269,5 +300,23 @@ describe('SearchService', () => {
     expect(await service.deleteIndex()).toEqual({ acknowledged: true });
     expect(client.indices.delete).toHaveBeenCalledWith({ index: 'documents' });
     expect(stored()).toEqual([]);
+  });
+
+  it('empties the files directory also when the index is already gone, and still fails', async () => {
+    await service.index({ id: 'harbour' }, upload('%PDF-'));
+    const gone = openSearchError(404);
+    client.indices.delete.mockRejectedValue(gone);
+
+    expect(service.deleteIndex()).rejects.toBe(gone);
+    expect(stored()).toEqual([]);
+  });
+
+  it('keeps the files when OpenSearch fails to drop the index', async () => {
+    await service.index({ id: 'harbour' }, upload('%PDF-'));
+    const failure = openSearchError(500);
+    client.indices.delete.mockRejectedValue(failure);
+
+    expect(service.deleteIndex()).rejects.toBe(failure);
+    expect(stored()).toEqual([`${sha256('harbour')}-${sha256('%PDF-')}`]);
   });
 });

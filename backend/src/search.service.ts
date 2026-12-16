@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Client } from '@opensearch-project/opensearch';
+import { Client, errors } from '@opensearch-project/opensearch';
 import { randomUUID } from 'node:crypto';
 import { IndexDocumentDto } from './dto/index-document.dto';
 import { FilesService } from './files.service';
@@ -105,7 +105,9 @@ export class SearchService {
     const source = body._source as
       { original?: { name: string; sha256: string } } | undefined;
     const original = source?.original;
-    if (!original) throw new NotFoundException();
+    // The hash comes from the index: only a SHA-256 names a file
+    if (!original || !/^[0-9a-f]{64}$/.test(original.sha256))
+      throw new NotFoundException();
     const path = this.files.path(id, original.sha256);
     if (!(await Bun.file(path).exists())) throw new NotFoundException();
     return { name: original.name, path };
@@ -124,10 +126,16 @@ export class SearchService {
     });
   }
 
-  // The index, then every file
+  // The index, then every file; the files are cleared even when the index is already gone, so a retry still empties the directory
   deleteIndex(): Promise<any> {
     return this.inTurn(async () => {
-      const response = await this.client.indices.delete({ index: INDEX });
+      const response = await this.client.indices
+        .delete({ index: INDEX })
+        .catch(async (error: unknown) => {
+          if (error instanceof errors.ResponseError && error.statusCode === 404)
+            await this.files.clear();
+          throw error;
+        });
       await this.files.clear();
       return response.body;
     });
