@@ -95,9 +95,9 @@ Vite reads `VITE_API_URL` there too: `VITE_API_URL=http://localhost:3001 bun run
 
 `cd frontend && bun test` renders the page in happy-dom with `fetch` faked. It checks the results, with the matched words marked and any other HTML shown as text, the empty and error states, `?q=` in the address and the upload.
 
-The smoke test above covers the rest against a real OpenSearch. `./scripts/large-upload-test.sh` uses bun to write a PDF of exactly 50 MiB, the largest the API takes, then uploads it and finds it by its text. Its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes.
+The smoke test above covers the rest against a real OpenSearch. `./scripts/large-upload-test.sh` uses bun to write a PDF of exactly 50 MiB, the largest the API takes, then uploads it and finds it by its text. Its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes. `./scripts/restart-test.sh` uploads the sample PDF, restarts the whole stack with `docker compose down` and `up`, and finds the PDF again with the same key. Then it runs the setup script, checks that the script revoked the key from before the restart and that only the new key works, and restarts the API with it.
 
-GitHub Actions runs all of them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other builds the OpenSearch image, starts it with an admin password made for the run and masked in the logs, and runs the setup script. Then it starts the API and the page from the compose file, runs the smoke test and the large upload, and checks that the page is served. Both jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions.
+GitHub Actions runs all of them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other builds the OpenSearch image, starts it with an admin password made for the run and masked in the logs, and runs the setup script. Then it starts the API and the page from the compose file, runs the smoke test and the large upload, checks that the page is served, and runs the restart test. Both jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions.
 
 Every two months Dependabot opens pull requests to `develop` for new versions of bun in the images, of the packages and of the Actions (`.github/dependabot.yml`).
 
@@ -105,7 +105,7 @@ Every two months Dependabot opens pull requests to `develop` for new versions of
 
 - `backend/`: the NestJS API (the search controller over a `SearchService`, the OpenSearch client and its error filter, request validation).
 - `frontend/`: the React page (PDF upload, search as you type).
-- `scripts/`: the setup script, the smoke test with its sample PDF, the large upload test with the script that writes its PDF, and the script that prints the bun version the Dockerfiles pin.
+- `scripts/`: the setup script, the smoke test with its sample PDF, the large upload test with the script that writes its PDF, the restart test, and the script that prints the bun version the Dockerfiles pin.
 - `Dockerfile`: OpenSearch 3.10.1 with the ingest-attachment plugin and API keys on.
 - `backend/Dockerfile`, `frontend/Dockerfile`: the API on bun, and the page built by Vite on bun and served by nginx. Both build from the repo root.
 - `docker-compose.yml`: a single OpenSearch node with its data volume, the API and the page.

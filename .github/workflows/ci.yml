@@ -76,6 +76,14 @@ jobs:
         run: ./scripts/large-upload-test.sh
       - name: The page is served
         run: curl -sf http://localhost:5173 | grep -q '<title>scriniarius</title>'
+      - name: Restart the stack, find a document indexed before it, then replace the key
+        run: ./scripts/restart-test.sh
+      # The restart test writes a new key to .env: masked even when the test fails, before the logs below
+      - name: Mask the key the restart test wrote
+        if: always()
+        run: |
+          set -a; . ./.env; set +a
+          [ -z "${OPENSEARCH_API_KEY:-}" ] || echo "::add-mask::$OPENSEARCH_API_KEY"
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 100 || true
