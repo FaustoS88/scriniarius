@@ -1,5 +1,6 @@
 #!/bin/sh
-# Creates the attachments ingest pipeline and the backend's OpenSearch API key, writes the key to .env without printing it, then revokes the previous one.
+# Creates the attachments ingest pipeline, the documents index template and the backend's OpenSearch API key, writes the key to .env without printing it,
+# then revokes the previous one.
 set -eu
 umask 077
 cd "$(dirname "$0")/.."
@@ -18,6 +19,16 @@ curl -sSfk -u "$auth" -X PUT "$os/_ingest/pipeline/attachments" -H 'Content-Type
   ]
 }' >/dev/null || { echo "OpenSearch refused the pipeline: is it up (docker compose up -d), with the password from .env?" >&2; exit 1; }
 echo "ingest pipeline attachments ready"
+
+# Strings stay strings in the documents index: a title or file name that looks like a date would otherwise map its field as a date and refuse the next one.
+# The template covers an index the API creates on its first upload; the mapping call covers one made before the template.
+curl -sSfk -u "$auth" -X PUT "$os/_index_template/documents" -H 'Content-Type: application/json' -d '{
+  "index_patterns": ["documents"],
+  "template": {"mappings": {"date_detection": false}}
+}' >/dev/null || { echo "OpenSearch refused the index template" >&2; exit 1; }
+code=$(curl -sk -o /dev/null -w '%{http_code}' -u "$auth" -X PUT "$os/documents/_mapping" -H 'Content-Type: application/json' -d '{"date_detection": false}')
+case $code in 200|404) ;; *) echo "OpenSearch answered $code to the mapping of the documents index" >&2; exit 1 ;; esac
+echo "index template documents ready"
 
 resp=$(curl -sSfk -u "$auth" -X POST "$api" -H 'Content-Type: application/json' -d '{
   "name": "scriniarius-backend-'"$(date +%Y%m%d%H%M%S)"'",

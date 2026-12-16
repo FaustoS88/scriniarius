@@ -57,7 +57,7 @@ cp .env.example .env    # set OPENSEARCH_INITIAL_ADMIN_PASSWORD: a strong passwo
 
 docker build -t scriniarius-opensearch:latest .
 docker compose up -d --wait opensearch    # OpenSearch on https://localhost:9200, once it answers
-./scripts/setup-opensearch.sh             # the ingest pipeline and the API's key, written to .env
+./scripts/setup-opensearch.sh             # the ingest pipeline, the index template and the API's key, written to .env
 
 docker compose up -d --build              # the API on port 3000 and the page on http://localhost:5173
 ```
