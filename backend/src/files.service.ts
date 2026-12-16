@@ -27,8 +27,13 @@ export class FilesService {
     if (await Bun.file(target).exists()) return { hash, written: false };
     await mkdir(this.dir, { recursive: true });
     const temp = join(this.dir, `.${randomUUID()}`);
-    await writeFile(temp, content);
-    await rename(temp, target);
+    try {
+      await writeFile(temp, content);
+      await rename(temp, target);
+    } catch (error) {
+      await rm(temp, { force: true });
+      throw error;
+    }
     return { hash, written: true };
   }
 
@@ -40,19 +45,25 @@ export class FilesService {
   async remove(id: string, keep?: string): Promise<void> {
     const prefix = `${sha256(id)}-`;
     const names = await this.names();
-    await Promise.all(
-      names
-        .filter((n) => n.startsWith(prefix) && n.slice(prefix.length) !== keep)
-        .map((n) => rm(join(this.dir, n), { force: true })),
+    await this.removeAll(
+      names.filter(
+        (n) => n.startsWith(prefix) && n.slice(prefix.length) !== keep,
+      ),
     );
   }
 
   // Empties the directory and keeps it, since the volume is mounted on it
   async clear(): Promise<void> {
-    const names = await this.names();
-    await Promise.all(
+    await this.removeAll(await this.names());
+  }
+
+  // Waits for every removal before throwing a failure, so none is still running when the next upload or delete starts
+  private async removeAll(names: string[]): Promise<void> {
+    const results = await Promise.allSettled(
       names.map((n) => rm(join(this.dir, n), { force: true, recursive: true })),
     );
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
   }
 
   // In development the directory appears with the first upload: until then there are no files
