@@ -219,6 +219,32 @@ it('asks for the password after a 401, signs in and searches again, sending ever
   expect(calls.every(([, init]) => init.credentials === 'include')).toBe(true);
 });
 
+it('says Searching… after signing in until the search is answered again, never No matches. before it', async () => {
+  route({
+    'GET /search': [
+      [401, { message: 'Sign in first, at POST /auth/login', statusCode: 401 }],
+      [200, []],
+    ],
+    'POST /auth/login': [[204, null]],
+  });
+  const shown: string[] = [];
+  const record = () => shown.push(document.querySelector('[role=status]')?.textContent ?? '');
+  render(
+    <Profiler id="page" onRender={record}>
+      <App />
+    </Profiler>,
+  );
+  search('zebra');
+  fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'harbour' } });
+  const typed = shown.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  expect(await screen.findByText('No matches.')).toBeTruthy();
+  // While the form shows there is no status, so only what the search shows after signing in is kept
+  const after = shown.slice(typed).filter(s => s);
+  expect(after.filter((s, i) => s !== after[i - 1])).toEqual(['Searching…', 'No matches.']);
+});
+
 it('shows why a sign-in failed and keeps the form', async () => {
   route({
     'GET /search': [[401, { message: 'Sign in first, at POST /auth/login', statusCode: 401 }]],

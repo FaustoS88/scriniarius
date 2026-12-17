@@ -19,8 +19,9 @@ export interface SearchHit {
 export function useSearch(query: string, session: number, onSignedOut: () => void, delay = 300) {
   const [results, setResults] = useState<SearchHit[]>([]);
   const [error, setError] = useState<string | null>(null);
-  // The query that results and error answer
+  // The session and query that results and error answer, so after signing in the same query says loading until it is answered again
   const [searched, setSearched] = useState('');
+  const asked = `${session} ${query}`;
 
   // An emptied query drops the last answer while rendering, as React advises, instead of in the effect
   if (!query && searched) {
@@ -55,7 +56,7 @@ export function useSearch(query: string, session: number, onSignedOut: () => voi
           setError(err instanceof Error ? err.message : String(err));
         })
         .finally(() => {
-          if (!controller.signal.aborted) setSearched(query);
+          if (!controller.signal.aborted) setSearched(asked);
         });
     }, delay);
 
@@ -63,9 +64,9 @@ export function useSearch(query: string, session: number, onSignedOut: () => voi
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, session, onSignedOut, delay]);
+  }, [query, asked, onSignedOut, delay]);
 
   // Worked out while rendering, not set in the effect, so the render that brings a new query already says loading
-  const loading = query !== '' && query !== searched;
+  const loading = query !== '' && asked !== searched;
   return { results, error, loading };
 }
