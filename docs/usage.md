@@ -26,7 +26,7 @@ The API takes files up to 50 MiB and answers 413 to anything larger. The base64 
 
 The pipeline extracts up to 100,000 characters of text from each file. A document sent as JSON can be up to 100 KB.
 
-Tesseract takes a few seconds for each page, and uploads go one at a time, so a long scan keeps the next upload waiting. If `pdftotext`, `pdftoppm` or Tesseract runs for more than two minutes, it is stopped and the document goes through the pipeline. Text read by Tesseract is cut at 100,000 characters too. A PDF page that has any text of its own is not read by Tesseract.
+Tesseract takes a few seconds for each page, and uploads and deletes go one at a time, so a long scan keeps the next upload or delete waiting. If `pdftotext`, `pdftoppm` or Tesseract runs for more than two minutes, it is stopped and the document goes through the pipeline. Text read by Tesseract is cut at 100,000 characters too. A PDF page that has any text of its own is not read by Tesseract.
 
 A search returns up to 100 hits at a time, paged with `from` and `size`. Paging that is not a number gets a 400. So does paging past the first 10,000 hits, or any other request OpenSearch answers with a 400, and the answer carries OpenSearch's reason.
 

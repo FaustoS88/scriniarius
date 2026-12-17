@@ -14,6 +14,8 @@ bun run start:dev    # the page, served by Vite on http://localhost:5173
 
 Vite reads `VITE_API_URL` there too: `VITE_API_URL=http://localhost:3001 bun run start:dev` points the page at an API on port 3001.
 
+An API started with `bun run start:dev` reads scans and photos with the `pdftotext`, `pdftoppm` and Tesseract installed on your machine: `brew install poppler tesseract tesseract-lang` on macOS, `apt-get install poppler-utils tesseract-ocr` and a `tesseract-ocr-<code>` package for each language on Debian or Ubuntu. Without them it indexes every file through the pipeline and logs why.
+
 ## Tests
 
 `cd backend && bun test` runs without OpenSearch. The unit tests of `SearchService` use a fake OpenSearch client and a real files directory in a temporary folder, and the HTTP tests build the API from its real module with the service faked, to check the routes, paging, validation, the answers to OpenSearch errors, how files are served and the OpenAPI document. The tests of `AuthService` and of sign-in check the session's expiry and signature, the lock after wrong passwords, the 401 on every document route and the 403 to other addresses.
