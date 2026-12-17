@@ -258,6 +258,31 @@ describe('SearchService', () => {
     expect(stored()).toEqual([`${sha256('scan')}-${sha256('%PDF- scan')}`]);
   });
 
+  it('indexes the text when the viewer copy cannot be stored, and logs why', async () => {
+    const warn = spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const view = Buffer.from('%PDF- copy');
+    ocr.read.mockResolvedValue({ text: 'a quokka', view });
+    let calls = 0;
+    const originalStore = files.store.bind(files);
+    const store = spyOn(files, 'store').mockImplementation((id, content) => {
+      if (calls++ === 0) return originalStore(id, content);
+      return Promise.reject(new Error('disk full'));
+    });
+
+    await service.index({ id: 'scan' }, upload('%PDF- scan'));
+    const [[{ body }]] = client.index.mock.calls as [
+      [{ body: { attachment?: { content?: string }; view?: object } }],
+    ];
+    expect(body.attachment?.content).toBe('a quokka');
+    expect(body.view).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      'Could not store the viewer copy of scan: disk full',
+    );
+    expect(stored()).toEqual([`${sha256('scan')}-${sha256('%PDF- scan')}`]);
+    store.mockRestore();
+    warn.mockRestore();
+  });
+
   it('removes the old copy when the document is replaced', async () => {
     ocr.read.mockResolvedValueOnce({
       text: 'a quokka',

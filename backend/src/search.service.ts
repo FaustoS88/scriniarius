@@ -88,8 +88,9 @@ export class SearchService {
         try {
           if (read?.view) view = await this.files.store(id, read.view);
         } catch (error) {
-          if (stored?.written) await this.files.removeOne(id, stored.hash);
-          throw error;
+          this.logger.warn(
+            `Could not store the viewer copy of ${id}: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
         body = {
           ...doc,
