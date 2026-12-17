@@ -41,8 +41,11 @@ describe('AuthController and AuthGuard', () => {
       [http().delete('/documents/harbour'), 200],
     ] as const;
 
+  // The page's address is fixed here, whatever the developer exports
+  const exported = Bun.env.PAGE_URL;
   beforeAll(async () => {
     Bun.env.SCRINIARIUS_PASSWORD = PASSWORD;
+    Bun.env.PAGE_URL = PAGE;
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(Client)
       .useValue({})
@@ -55,7 +58,11 @@ describe('AuthController and AuthGuard', () => {
     session = res.headers['set-cookie'][0].split(';')[0];
   });
 
-  afterAll(() => app.close());
+  afterAll(async () => {
+    await app.close();
+    if (exported === undefined) delete Bun.env.PAGE_URL;
+    else Bun.env.PAGE_URL = exported;
+  });
   beforeEach(() => {
     Object.values(service).forEach((fn) => fn.mockReset());
     service.search.mockResolvedValue([]);
