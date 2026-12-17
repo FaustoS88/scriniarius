@@ -2,7 +2,8 @@
 # Uploads scripts/fixtures/sample.pdf under an id holding /, restarts the whole stack with docker compose down and up, then finds the PDF again
 # with the same key and downloads the same bytes from its file route. A restart of the API ends every session, so it checks that the session
 # from before answers 401 and signs in again.
-# Then replaces the key with the setup script, checks that the key from before the restart no longer works, and restarts the API with the new one.
+# Then makes a stray key of the API and puts the current one in its last week, checks that the setup script replaces the current key and revokes
+# both, and restarts the API with the new one.
 set -eu
 cd "$(dirname "$0")"
 set -a; . ../.env; set +a
@@ -45,12 +46,18 @@ s=$(curl -s -o /dev/null -w '%{http_code}' "$api/search?q=aardvark"); [ "$s" = 4
 case $(curl -sSf "$api/search?q=aardvark") in *"\"_id\":\"$id\""*) ;; *) echo "restart test failed: the PDF $id was gone after docker compose down and up" >&2; exit 1 ;; esac
 curl -sSf "$api/documents/$enc/file" | cmp -s - fixtures/sample.pdf || { echo "restart test failed: the file of $id did not download the same bytes after docker compose down and up" >&2; exit 1; }
 
-notes=$(./setup-opensearch.sh 2>&1 >/dev/null) || { echo "$notes" >&2; exit 1; }
-case $notes in *"not revoked"*) echo "restart test failed: the setup script did not revoke the key from before the restart" >&2; exit 1 ;; esac
+# A key an earlier run left behind, and the current key with less than a week left
+stray=$(curl -sSfk -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" -X POST "$os/_plugins/_security/api/apitokens" -H 'Content-Type: application/json' -d '{
+  "name": "scriniarius-backend-stray-'"$$"'", "cluster_permissions": ["cluster:monitor/main"], "duration_seconds": 3600
+}' | sed -n 's/.*"token" *: *"\([^"]*\)".*/\1/p')
+s=$(key_status "$stray"); [ "$s" = 200 ] || { echo "restart test failed: the stray key answered $s, not 200" >&2; exit 1; }
+(umask 077; { grep -v '^OPENSEARCH_API_KEY_EXPIRES=' ../.env; echo "OPENSEARCH_API_KEY_EXPIRES='$(($(date +%s) + 259200))'"; } > ../.env.new && mv ../.env.new ../.env)
+./setup-opensearch.sh >/dev/null
 set -a; . ../.env; set +a
 s=$(key_status "$old_key"); [ "$s" = 401 ] || { echo "restart test failed: the key from before the restart answered $s, not 401" >&2; exit 1; }
+s=$(key_status "$stray"); [ "$s" = 401 ] || { echo "restart test failed: the stray key answered $s, not 401" >&2; exit 1; }
 s=$(key_status "$OPENSEARCH_API_KEY"); [ "$s" = 200 ] || { echo "restart test failed: the new key answered $s, not 200" >&2; exit 1; }
 (cd .. && docker compose up -d --wait)
 api_key=$OPENSEARCH_API_KEY
 api_up
-echo "restart test passed: $id found after docker compose down and up, and the key from before the restart revoked"
+echo "restart test passed: $id found after docker compose down and up, the key in its last week replaced and every other key revoked"

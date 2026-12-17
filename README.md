@@ -52,7 +52,7 @@ flowchart LR
 ```
 
 - **The pipeline does the reading.** OpenSearch's attachment processor extracts the text with Apache Tika, then the pipeline drops the file's base64, so the index holds text and search hits stay light.
-- **The API never holds admin rights.** It talks to OpenSearch with an API key that can read, write and manage the `documents` index and make only the two cluster calls it needs. The setup script creates it and writes it to `.env` without printing it, and `./scripts/start.sh` replaces it each time it runs.
+- **The API never holds admin rights.** It talks to OpenSearch with an API key that can read, write and manage the `documents` index and make only the two cluster calls it needs. The setup script creates it and writes it to `.env` without printing it, and `./scripts/start.sh` replaces it when run in its last week or later.
 - **Sign-in is simple and strict.** One password, checked against its argon2id hash; an `HttpOnly`, `SameSite=Strict` cookie signed with a key the API makes when it starts; and an address that gets the password wrong five times in a minute is locked out for the next one.
 - **An uploaded file cannot turn into a web page.** Only a PDF opens in the browser, anything else downloads, and every file goes out with `nosniff`. Each is stored under a hash, so no id reaches outside the files directory.
 - **A string stays a string.** An index template turns off date detection, so a file named like a date does not break the next upload.
