@@ -38,7 +38,7 @@ Then open http://localhost:5173 and sign in with `SCRINIARIUS_PASSWORD`, which t
 | To keep it private | One password in front of every document, on your own machine |
 | To start without reading a manual | One command that writes the passwords, builds the images and starts the stack |
 | An archive that lasts | Documents and files that survive restarts and rebuilds, in Docker volumes |
-| To script it | A REST API with its OpenAPI reference at `/docs`, scriptable with curl |
+| To script it | A REST API, with its OpenAPI reference at `/docs` |
 
 ## Is scriniarius for you?
 
@@ -58,8 +58,8 @@ flowchart LR
 ```
 
 - **The pipeline does the reading.** OpenSearch's attachment processor extracts the text with Apache Tika, then the pipeline drops the file's base64, so the index holds text and search hits stay light.
-- **The API never holds admin rights.** It talks to OpenSearch with an API key that can read, write and manage the `documents` index and make only the two cluster calls it needs. The setup script creates it, writes it to `.env` without printing it, and revokes the previous one; `./scripts/start.sh` replaces it each time it runs.
-- **Sign-in is simple and strict.** One password, an `HttpOnly`, `SameSite=Strict` cookie signed with a key the API makes when it starts, and a one-minute lock on an address after five wrong passwords from it.
+- **The API never holds admin rights.** It talks to OpenSearch with an API key that can read, write and manage the `documents` index and make only the two cluster calls it needs. The setup script creates it and writes it to `.env` without printing it, and `./scripts/start.sh` replaces it each time it runs.
+- **Sign-in is simple and strict.** One password, an `HttpOnly`, `SameSite=Strict` cookie signed with a key the API makes when it starts, and an address that gets the password wrong five times in a minute is locked out for the next one.
 - **An uploaded file cannot turn into a web page.** Only a PDF opens in the browser, anything else downloads, and every file goes out with `nosniff`. Each is stored under a hash, so no id reaches outside the files directory.
 - **A string stays a string.** An index template turns off date detection, so a file named like a date does not break the next upload.
 - **CI starts the real stack.** Next to unit tests with a fake OpenSearch, the smoke job starts the stack with the command above, uploads, searches, restarts it and checks the files, and one required check sums up every job.
