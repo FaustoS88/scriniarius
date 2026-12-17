@@ -7,6 +7,7 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  UnsupportedMediaTypeException,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -23,8 +24,10 @@ import {
   ApiTooManyRequestsResponse,
   ApiForbiddenResponse,
   ApiUnauthorizedResponse,
+  ApiUnsupportedMediaTypeResponse,
 } from '@nestjs/swagger';
 import { IndexDocumentDto } from './dto/index-document.dto';
+import { fileType } from './ocr.service';
 import { SearchService, type Upload } from './search.service';
 
 // A file of this size is taken; one byte more and multer cuts it, and Nest answers 413
@@ -91,12 +94,20 @@ export class SearchController {
   @ApiPayloadTooLargeResponse({
     description: 'A file over 50 MiB, or a JSON body over 100 KB',
   })
+  @ApiUnsupportedMediaTypeResponse({
+    description: 'A file that is not a PDF, JPEG or PNG',
+  })
   @ApiTooManyRequestsResponse({ description: 'OpenSearch is busy, try again' })
   @ApiInternalServerErrorResponse({ description: 'OpenSearch failed' })
   indexDoc(
     @Body() doc: IndexDocumentDto,
     @UploadedFile() file?: Upload,
   ): Promise<{ indexed: string }> {
+    // Told from the file's first bytes, not from its name or the type the client declares
+    if (file && !fileType(file.buffer))
+      throw new UnsupportedMediaTypeException(
+        'Only PDF, JPEG and PNG files can be indexed',
+      );
     return this.searchService.index(doc, file);
   }
 
