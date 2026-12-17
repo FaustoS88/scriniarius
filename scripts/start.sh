@@ -1,0 +1,37 @@
+#!/bin/sh
+# Sets up and starts scriniarius: writes the two passwords to .env if they are empty, starts OpenSearch, creates the ingest pipeline, the index
+# template and a new API key with the setup script, then starts the API and the page. Run it again to start the stack and replace the key.
+set -eu
+umask 077
+cd "$(dirname "$0")/.."
+
+[ -f .env ] || cp .env.example .env
+
+# Writes NAME='VALUE' to .env, in place of NAME's line or at the end
+put() {
+  awk -v k="$1" -v v="$2" 'index($0, k "=") == 1 { print k "=\047" v "\047"; done = 1; next } { print } END { if (!done) print k "=\047" v "\047" }' .env > .env.new
+  mv .env.new .env
+}
+random() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
+
+# Only an empty password is written, so one set by hand, or the one OpenSearch's volume was created with, stays
+if [ -z "$(. ./.env; printf %s "${OPENSEARCH_INITIAL_ADMIN_PASSWORD:-}")" ]; then
+  # OpenSearch wants upper and lower case, a digit and a symbol
+  put OPENSEARCH_INITIAL_ADMIN_PASSWORD "$(random)Aa1!"
+  echo "OpenSearch admin password written to .env"
+fi
+if [ -z "$(. ./.env; printf %s "${SCRINIARIUS_PASSWORD:-}")" ]; then
+  put SCRINIARIUS_PASSWORD "$(random)"
+  echo "sign-in password written to .env"
+fi
+
+docker compose up -d --build --wait opensearch
+./scripts/setup-opensearch.sh
+docker compose up -d --build
+
+n=0
+until curl -sf -m 5 -o /dev/null http://localhost:3000/docs && curl -sf -m 5 -o /dev/null http://localhost:5173; do
+  n=$((n + 1)); [ "$n" -lt 60 ] || { echo "the API or the page is not answering: docker compose logs shows why" >&2; exit 1; }
+  sleep 2
+done
+echo "scriniarius is up on http://localhost:5173. Sign in with SCRINIARIUS_PASSWORD from .env."
