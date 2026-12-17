@@ -1,5 +1,8 @@
 import { Module, ValidationPipe } from '@nestjs/common';
-import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { AuthController } from './auth.controller';
+import { AuthGuard } from './auth.guard';
+import { AuthService } from './auth.service';
 import { DocumentsController } from './documents.controller';
 import { FilesService } from './files.service';
 import { openSearchClient, OpenSearchErrorFilter } from './opensearch.client';
@@ -7,8 +10,10 @@ import { SearchController } from './search.controller';
 import { SearchService } from './search.service';
 
 @Module({
-  controllers: [SearchController, DocumentsController],
+  controllers: [AuthController, SearchController, DocumentsController],
   providers: [
+    AuthService,
+    { provide: APP_GUARD, useClass: AuthGuard },
     openSearchClient,
     SearchService,
     FilesService,

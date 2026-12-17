@@ -5,6 +5,7 @@ import { describeOpenSearchError } from './opensearch.client';
 import { Logger } from '@nestjs/common';
 import { Client } from '@opensearch-project/opensearch';
 import { setupOpenApi } from './openapi';
+import { AuthService } from './auth.service';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -18,8 +19,11 @@ async function bootstrap() {
     process.exit(1);
   }
 
-  // The React page runs on another origin
-  app.enableCors();
+  // The React page runs on another origin and sends the session cookie: credentials are allowed from its address only
+  app.enableCors({
+    origin: app.get(AuthService).pageOrigin,
+    credentials: true,
+  });
   setupOpenApi(app);
 
   await app.listen(Bun.env.PORT ?? 3000);

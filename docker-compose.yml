@@ -26,6 +26,9 @@ services:
       - OPENSEARCH_URL=https://opensearch:9200
       # Empty until scripts/setup-opensearch.sh writes it to .env: the API then stops at its startup check
       - OPENSEARCH_API_KEY=${OPENSEARCH_API_KEY:-}
+      # The password the page and the API ask for, and the page's address, the only page the API answers (http://localhost:5173 if empty)
+      - SCRINIARIUS_PASSWORD=${SCRINIARIUS_PASSWORD:?set it in .env, see .env.example}
+      - PAGE_URL=${PAGE_URL:-}
     # The uploaded files, which the index does not keep, live in this volume; docker compose down -v deletes them with the index
     volumes:
       - files-data:/app/files
