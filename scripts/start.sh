@@ -31,9 +31,11 @@ set -a; . ./.env; set +a
 # Every image is built first, so a failed build stops here, before the setup replaces the key of an API that may be running
 docker compose build
 docker compose up -d --wait opensearch
-./scripts/setup-opensearch.sh
+# The setup can fail after saving a new key and revoking the old one: start the API with .env anyway, then exit with its status
+rc=0; ./scripts/setup-opensearch.sh || rc=$?
 set -a; . ./.env; set +a
 docker compose up -d
+[ "$rc" = 0 ] || exit "$rc"
 
 n=0
 until curl -sf -m 5 -o /dev/null http://localhost:3000/docs && curl -sf -m 5 -o /dev/null http://localhost:5173; do
