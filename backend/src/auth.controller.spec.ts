@@ -134,13 +134,20 @@ describe('AuthController and AuthGuard', () => {
       .set('Origin', PAGE)
       .set('Cookie', session)
       .expect(200);
-    // The API's own address is the one the request was sent to, as /docs sends it
+    // The API's own address is the one the request was sent to, as /docs sends it, in https too behind a proxy that ends TLS
+    for (const scheme of ['http', 'https'])
+      await http()
+        .get('/search')
+        .set('Host', 'api.example:3000')
+        .set('Origin', `${scheme}://api.example:3000`)
+        .set('Cookie', session)
+        .expect(200);
     await http()
       .get('/search')
       .set('Host', 'api.example:3000')
-      .set('Origin', 'http://api.example:3000')
+      .set('Origin', 'https://other.example:3000')
       .set('Cookie', session)
-      .expect(200);
+      .expect(403);
     await http().get('/search').set('Cookie', session).expect(200);
   });
 

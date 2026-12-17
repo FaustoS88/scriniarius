@@ -32,12 +32,14 @@ export class AuthGuard implements CanActivate {
 
   canActivate(context: ExecutionContext): boolean {
     const req = context.switchToHttp().getRequest<Request>();
-    // curl and a click on a link send no Origin; the API's own pages, such as /docs, send its own
+    // curl and a click on a link send no Origin; the API's own pages, such as /docs, send its own, in https too behind a proxy that ends TLS and keeps the Host header
     const origin = req.headers.origin;
+    const host = req.get('host');
     if (
       origin !== undefined &&
       origin !== this.auth.pageOrigin &&
-      origin !== `${req.protocol}://${req.get('host')}`
+      origin !== `http://${host}` &&
+      origin !== `https://${host}`
     )
       throw new ForbiddenException('Requests from this address are refused');
     if (
