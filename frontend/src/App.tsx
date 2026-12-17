@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import './App.css';
-import { API_URL, apiFetch } from './api';
+import { API_URL, apiFetch, errorMessage } from './api';
 import { useSearch, type SearchHit } from './useSearch';
 import { PdfUploader } from './components/PdfUploader';
 import { SignIn } from './components/SignIn';
@@ -39,14 +39,23 @@ function App() {
   const [session, setSession] = useState(0);
   const onSignedOut = useCallback(() => setSignedOut(true), []);
   const { results, error, loading } = useSearch(query, session, onSignedOut);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
 
   const signIn = () => {
     setSignedOut(false);
+    setSignOutError(null);
     setSession(s => s + 1);
   };
+  // A failed sign-out keeps the session and says why, so the button can be pressed again
   const signOut = async () => {
-    const res = await apiFetch('/auth/logout', { method: 'POST' }).catch(() => null);
-    if (res?.ok) setSignedOut(true);
+    try {
+      const res = await apiFetch('/auth/logout', { method: 'POST' });
+      if (!res.ok) throw new Error(await errorMessage(res));
+      setSignOutError(null);
+      setSignedOut(true);
+    } catch (err: unknown) {
+      setSignOutError(`Sign out failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   };
 
   return (
@@ -58,6 +67,11 @@ function App() {
           <button className="sign-out" onClick={signOut}>
             Sign out
           </button>
+        )}
+        {!signedOut && signOutError && (
+          <p className="status error" role="alert">
+            {signOutError}
+          </p>
         )}
       </header>
 

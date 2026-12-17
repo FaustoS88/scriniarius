@@ -272,3 +272,21 @@ it('signs out and asks for the password', async () => {
   expect(init.method).toBe('POST');
   expect(init.credentials).toBe('include');
 });
+
+it('says why a sign-out failed, keeps the session, and signs out when pressed again', async () => {
+  route({
+    'POST /auth/logout': [
+      [500, { message: 'Internal server error', statusCode: 500 }],
+      [204, null],
+    ],
+  });
+  render(<App />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Sign out failed: Internal server error');
+  expect(screen.getByRole('searchbox', { name: 'Search' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  expect(await screen.findByLabelText('Password')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
