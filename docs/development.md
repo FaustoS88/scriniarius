@@ -16,7 +16,7 @@ Vite reads `VITE_API_URL` there too: `VITE_API_URL=http://localhost:3001 bun run
 
 `bun install` in `frontend/` runs its `postinstall`, which copies PDF.js's `wasm`, `standard_fonts` and `cmaps` into `frontend/public/pdfjs`; git ignores that folder, and Vite and the built page serve it.
 
-An API started with `bun run start:dev` reads scans and photos, and makes their copies for the viewer, with `pdftotext`, `pdftoppm`, `qpdf` and Tesseract installed on your machine: `brew install poppler qpdf tesseract tesseract-lang` on macOS, `apt-get install poppler-utils qpdf tesseract-ocr` and a `tesseract-ocr-<code>` package for each language on Debian or Ubuntu. Without poppler or Tesseract it indexes every file through the pipeline and logs why; without qpdf it indexes the text Tesseract read but makes no copy for the viewer, and logs why.
+An API started with `bun run start:dev` reads scans and photos, and makes their copies for the viewer, with `pdftotext`, `pdftoppm`, `qpdf` 11.9 or later and Tesseract installed on your machine: `brew install poppler qpdf tesseract tesseract-lang` on macOS, `apt-get install poppler-utils qpdf tesseract-ocr` and a `tesseract-ocr-<code>` package for each language on Debian or Ubuntu. Without poppler or Tesseract it indexes every file through the pipeline and logs why; without qpdf it indexes the text Tesseract read but makes no copy for the viewer, and logs why.
 
 ## Tests
 
