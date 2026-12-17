@@ -7,7 +7,7 @@ import {
 import {
   createHash,
   createHmac,
-  scryptSync,
+  randomBytes,
   timingSafeEqual,
 } from 'node:crypto';
 
@@ -18,8 +18,8 @@ const LOCK_MS = 60 * 1000;
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
-// One account, whose password comes from .env; a session is its expiry signed with a key derived from the password by scrypt,
-// so a leaked cookie is slow to turn back into the password
+// One account, whose password comes from .env; a session is its expiry signed with a random key made at each start,
+// so a restart, password change included, ends every session
 @Injectable()
 export class AuthService {
   readonly pageOrigin: string;
@@ -35,7 +35,7 @@ export class AuthService {
         'Set SCRINIARIUS_PASSWORD in .env: the API does not start without a password',
       );
     this.password = sha256(password);
-    this.key = scryptSync(password, 'scriniarius-session', 32);
+    this.key = randomBytes(32);
     this.pageOrigin = new URL(
       Bun.env.PAGE_URL || 'http://localhost:5173',
     ).origin;

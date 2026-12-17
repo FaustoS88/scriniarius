@@ -31,11 +31,12 @@ describe('AuthService', () => {
     expect(auth.verify(session, SESSION_MS)).toBe(false);
   });
 
-  it('refuses a session signed under the previous password once it changes', () => {
-    const session = withPassword('harbour').signIn('harbour', 'ip');
+  it('refuses a session signed before a restart, even with the same password', () => {
+    const auth = withPassword('harbour');
+    const session = auth.signIn('harbour', 'ip');
 
-    expect(withPassword('harbour').verify(session)).toBe(true);
-    expect(withPassword('lighthouse').verify(session)).toBe(false);
+    expect(auth.verify(session)).toBe(true);
+    expect(withPassword('harbour').verify(session)).toBe(false);
   });
 
   it('refuses a session with another expiry, a missing signature or none at all', () => {
