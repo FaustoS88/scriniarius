@@ -53,27 +53,36 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ steps.bun.outputs.version }}
+      # The README's command on a fresh checkout with no .env. Its output goes to a file, shown once the passwords it wrote are masked
+      - name: Set up and start scriniarius with one command
+        run: ./scripts/start.sh > start.log 2>&1
+      - name: Mask the passwords and the key the script wrote
+        if: always()
+        run: |
+          [ -f .env ] || exit 0
+          set -a; . ./.env; set +a
+          for v in "${OPENSEARCH_INITIAL_ADMIN_PASSWORD:-}" "${SCRINIARIUS_PASSWORD:-}" "${OPENSEARCH_API_KEY:-}"; do [ -z "$v" ] || echo "::add-mask::$v"; done
+      - name: Show the script's output and find neither password in it
+        if: always()
+        run: |
+          cat start.log
+          set -a; . ./.env; set +a
+          [ -n "$OPENSEARCH_INITIAL_ADMIN_PASSWORD" ] && [ -n "$SCRINIARIUS_PASSWORD" ] || { echo "a password is missing from .env" >&2; exit 1; }
+          if grep -qF -e "$OPENSEARCH_INITIAL_ADMIN_PASSWORD" -e "$SCRINIARIUS_PASSWORD" start.log; then echo "a password is in the script's output" >&2; exit 1; fi
       # The sign-in password holds characters a form or a URL would change, so the test scripts show they send it as written
-      - name: Write .env with an admin password and a sign-in password made for this run
+      - name: Set a sign-in password with a space, &, +, = and %, run the script again, and find both passwords kept and a new key
         run: |
-          pw="$(openssl rand -hex 16)Aa1!"
           app_pw="$(openssl rand -hex 12) &+=%"
-          echo "::add-mask::$pw"
           echo "::add-mask::$app_pw"
-          printf "OPENSEARCH_INITIAL_ADMIN_PASSWORD='%s'\nSCRINIARIUS_PASSWORD='%s'\n" "$pw" "$app_pw" > .env
-      - name: Start OpenSearch
-        run: |
-          docker build -t scriniarius-opensearch:latest .
-          docker compose up -d --wait opensearch
-      - name: Create the ingest pipeline and the API key
-        run: |
-          ./scripts/setup-opensearch.sh
+          { grep -v '^SCRINIARIUS_PASSWORD=' .env; printf "SCRINIARIUS_PASSWORD='%s'\n" "$app_pw"; } > .env.new && mv .env.new .env
+          passwords() { grep -E '^(OPENSEARCH_INITIAL_ADMIN_PASSWORD|SCRINIARIUS_PASSWORD)=' .env | sha256sum; }
+          before=$(passwords)
+          old_id=$(set -a; . ./.env; printf %s "$OPENSEARCH_API_KEY_ID")
+          ./scripts/start.sh
+          [ "$(passwords)" = "$before" ] || { echo "the second run changed a password" >&2; exit 1; }
           set -a; . ./.env; set +a
           echo "::add-mask::$OPENSEARCH_API_KEY"
-      - name: Start the API and the page
-        run: |
-          docker compose up -d --build
-          timeout 120 sh -c 'until curl -sf -o /dev/null http://localhost:3000/docs; do sleep 2; done'
+          [ "$OPENSEARCH_API_KEY_ID" != "$old_id" ] || { echo "the second run kept the key" >&2; exit 1; }
       - run: ./scripts/smoke-test.sh
       - name: Upload the largest PDF the API takes, exactly 50 MiB
         run: ./scripts/large-upload-test.sh
