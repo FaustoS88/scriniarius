@@ -25,9 +25,11 @@ if [ -z "$(. ./.env; printf %s "${SCRINIARIUS_PASSWORD:-}")" ]; then
   echo "sign-in password written to .env"
 fi
 
-docker compose up -d --build --wait opensearch
+# Every image is built first, so a failed build stops here, before the setup replaces the key of an API that may be running
+docker compose build
+docker compose up -d --wait opensearch
 ./scripts/setup-opensearch.sh
-docker compose up -d --build
+docker compose up -d
 
 n=0
 until curl -sf -m 5 -o /dev/null http://localhost:3000/docs && curl -sf -m 5 -o /dev/null http://localhost:5173; do
