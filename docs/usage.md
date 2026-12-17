@@ -24,6 +24,8 @@ The API takes files up to 50 MiB and answers 413 to anything larger. The base64 
 
 The pipeline extracts up to 100,000 characters of text from each file. A document sent as JSON can be up to 100 KB.
 
+The text comes from inside the PDF, so a scanned page or a photo, which carries no text, is stored but search does not find it.
+
 A search returns up to 100 hits at a time, paged with `from` and `size`. Paging that is not a number gets a 400. So does paging past the first 10,000 hits, or any other request OpenSearch answers with a 400, and the answer carries OpenSearch's reason.
 
 When OpenSearch is too busy to take a document, for instance with two large uploads at once, it answers 429; the API passes that on, so the caller can try again.

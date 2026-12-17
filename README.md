@@ -40,12 +40,6 @@ Then open http://localhost:5173 and sign in with `SCRINIARIUS_PASSWORD`, which t
 | An archive that lasts | Documents and files that survive restarts and rebuilds, in Docker volumes |
 | To script it | A REST API, with its OpenAPI reference at `/docs` |
 
-## Is scriniarius for you?
-
-It is if you want a small, private place for your PDFs, started with one command on your own machine, where any word finds the file.
-
-It is not, yet, if your PDFs are scans or photos: scriniarius reads the text inside a PDF and does not run OCR. If you need OCR today, several users or documents pulled in from your mail, [paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) does all of that.
-
 ## Under the hood
 
 A NestJS API, run by bun, sends each file through an OpenSearch ingest pipeline that extracts the text, and a React page searches it as you type.
