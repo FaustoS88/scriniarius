@@ -5,6 +5,7 @@ import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
 import { DocumentsController } from './documents.controller';
 import { FilesService } from './files.service';
+import { OcrService } from './ocr.service';
 import { openSearchClient, OpenSearchErrorFilter } from './opensearch.client';
 import { SearchController } from './search.controller';
 import { SearchService } from './search.service';
@@ -17,6 +18,7 @@ import { SearchService } from './search.service';
     openSearchClient,
     SearchService,
     FilesService,
+    OcrService,
     { provide: APP_FILTER, useClass: OpenSearchErrorFilter },
     // Reject requests with properties the DTO does not declare; set here, not in main.ts, so tests built from this module get it too
     {

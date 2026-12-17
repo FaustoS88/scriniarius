@@ -1,5 +1,13 @@
-import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { NotFoundException } from '@nestjs/common';
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+  spyOn,
+} from 'bun:test';
+import { Logger, NotFoundException } from '@nestjs/common';
 import { ApiResponse, Client, errors } from '@opensearch-project/opensearch';
 import { createHash } from 'node:crypto';
 import {
@@ -12,9 +20,10 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { FilesService } from './files.service';
+import { OcrService } from './ocr.service';
 import { SearchService } from './search.service';
 
-const sha256 = (data: string) =>
+const sha256 = (data: string | Buffer) =>
   createHash('sha256').update(data).digest('hex');
 const upload = (text: string, originalname = 'harbour.pdf') => ({
   buffer: Buffer.from(text),
@@ -41,7 +50,13 @@ describe('SearchService', () => {
   Bun.env.FILES_DIR = dir;
   const files = new FilesService();
   delete Bun.env.FILES_DIR;
-  const service = new SearchService(client as unknown as Client, files);
+  // Tesseract is faked; by default every file has its own text, which the pipeline reads
+  const ocr = { read: mock() };
+  const service = new SearchService(
+    client as unknown as Client,
+    files,
+    ocr as unknown as OcrService,
+  );
   const noHits = { body: { hits: { hits: [] } } };
   const stored = () => readdirSync(dir).sort();
   // bun's resolves and rejects wait for the promise themselves, so they take no await
@@ -53,8 +68,10 @@ describe('SearchService', () => {
       client.get,
       client.delete,
       client.indices.delete,
+      ocr.read,
     ].forEach((fn) => fn.mockReset());
     client.index.mockResolvedValue({ body: {} });
+    ocr.read.mockResolvedValue(undefined);
     await files.clear();
   });
   afterAll(() => rmSync(dir, { recursive: true }));
@@ -140,6 +157,49 @@ describe('SearchService', () => {
     expect(readFileSync(files.path('harbour', sha256('%PDF-')), 'utf8')).toBe(
       '%PDF-',
     );
+  });
+
+  it("asks Tesseract about the stored file, and indexes the text it reads as the pipeline would, capped at the pipeline's 100,000 characters", async () => {
+    ocr.read.mockResolvedValue('a quokka'.padEnd(100_001, '.'));
+    const photo = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+
+    await service.index(
+      { id: 'scan' },
+      { buffer: photo, originalname: 'quay.jpg' },
+    );
+    expect(ocr.read).toHaveBeenCalledWith(
+      files.path('scan', sha256(photo)),
+      'image/jpeg',
+    );
+    const [[{ body }]] = client.index.mock.calls as [
+      [{ body: { attachment?: object; data?: string; original: object } }],
+    ];
+    expect(body.attachment).toEqual({
+      content: 'a quokka'.padEnd(100_000, '.'),
+      content_type: 'image/jpeg',
+    });
+    expect(body.data).toBeUndefined();
+    expect(body.original).toEqual({
+      name: 'quay.jpg',
+      size: 4,
+      sha256: sha256(photo),
+    });
+  });
+
+  it('indexes the file through the pipeline when Tesseract fails, and logs why', async () => {
+    const warn = spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    ocr.read.mockRejectedValue(new Error('tesseract failed: no pix returned'));
+
+    await service.index({ id: 'scan' }, upload('%PDF- scanned'));
+    const [[{ body }]] = client.index.mock.calls as [
+      [{ body: { attachment?: object; data?: string } }],
+    ];
+    expect(body.data).toBe(Buffer.from('%PDF- scanned').toString('base64'));
+    expect(body.attachment).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      'OCR could not read scan: tesseract failed: no pix returned',
+    );
+    warn.mockRestore();
   });
 
   it('indexes a document without a file as it is', async () => {
