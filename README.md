@@ -45,7 +45,7 @@ When OpenSearch is too busy to take a document, for instance with two large uplo
 - The API sends `Authorization: ApiKey ...` with a key that can read, write and manage only the `documents` index; on the cluster it gets just `cluster:monitor/main`, for the startup check, and `indices:data/write/bulk`. The key lasts 30 days.
 - `scripts/setup-opensearch.sh` creates the key as admin, writes it to `.env` without printing it, and revokes the previous key only after the new one is saved.
 - OpenSearch errors carry the request with its `Authorization` header, so the API logs only their name, status and message.
-- Secrets live in `.env`, which git ignores and `.dockerignore` keeps out of image builds; compose passes each container only what it needs, the admin password to OpenSearch and the key to the API. `.env.example` has empty values.
+- Secrets live in `.env`, which git ignores and `.dockerignore` keeps out of image builds; compose passes each container only what it needs, the admin password to OpenSearch and the key to the API. `.env.example` has empty values, and `scripts/start.sh` writes random passwords to `.env` without printing them.
 - OpenSearch is pinned to 3.10.1 (API keys need 3.7 or later), and the image turns API keys on before the security index is first created: the build fails if that edit does not land.
 - Only a PDF, recognized by its first bytes, is served inline; any other file is served as an attachment, and every file with `X-Content-Type-Options: nosniff`, so an uploaded HTML page never runs from the API's address. Each file is named after the SHA-256 of its document's id and of its content, so no id reaches outside the files directory.
 - This setup is for local development: OpenSearch serves the demo certificate it ships with, signed by its own demo CA, and the API's client accepts it without checking it.
@@ -57,15 +57,12 @@ You need Docker and curl. Every command starts from the repo root.
 ```bash
 git clone https://github.com/FaustoS88/scriniarius.git
 cd scriniarius
-
-cp .env.example .env    # set OPENSEARCH_INITIAL_ADMIN_PASSWORD, a strong password, and SCRINIARIUS_PASSWORD, the one the page asks for, both in single quotes
-
-docker build -t scriniarius-opensearch:latest .
-docker compose up -d --wait opensearch    # OpenSearch on https://localhost:9200, once it answers
-./scripts/setup-opensearch.sh             # the ingest pipeline, the index template and the API's key, written to .env
-
-docker compose up -d --build              # the API on port 3000 and the page on http://localhost:5173, where you sign in
+./scripts/start.sh    # OpenSearch on https://localhost:9200, the API on port 3000 and the page on http://localhost:5173
 ```
+
+The first run copies `.env.example` to `.env` and fills in two random passwords without printing them: the admin password of OpenSearch and `SCRINIARIUS_PASSWORD`, the one the page asks for. To choose either one, copy `.env.example` to `.env` yourself and set it there, in single quotes, before the first run; the script fills in only an empty password. Then it builds the images, starts OpenSearch, runs `scripts/setup-opensearch.sh` for the ingest pipeline, the index template and the API's key, starts the API and the page, and waits for both.
+
+Running it again starts the stack if it is stopped and gives the API a new key; `docker compose up -d` starts it and keeps the current key.
 
 The API checks OpenSearch and its key when it starts and stops there if either fails; `docker compose logs api` shows `OpenSearch OK 3.10.1` when both are fine. The smoke test uploads a sample PDF through the API, finds it by a word of its text, and deletes what it wrote:
 
@@ -73,13 +70,13 @@ The API checks OpenSearch and its key when it starts and stops there if either f
 ./scripts/smoke-test.sh
 ```
 
-OpenSearch keeps its data in a Docker volume, `opensearch-data`, which `docker volume ls` lists with the compose project's name in front: `scriniarius_opensearch-data` in a clone named scriniarius. The index, the ingest pipeline, the admin user and the API's key all live there, so the documents survive `docker compose down` and `up`, and a rebuild of the OpenSearch image. The API keeps the uploaded files in a second volume, `files-data`. `docker compose down -v` deletes both volumes, every document and every file; the next `up` starts from an empty cluster, and the setup script has to run again (its note that the previous key was not revoked is expected then).
+OpenSearch keeps its data in a Docker volume, `opensearch-data`, which `docker volume ls` lists with the compose project's name in front: `scriniarius_opensearch-data` in a clone named scriniarius. The index, the ingest pipeline, the admin user and the API's key all live there, so the documents survive `docker compose down` and `up`, and a rebuild of the OpenSearch image. The API keeps the uploaded files in a second volume, `files-data`. `docker compose down -v` deletes both volumes, every document and every file; the next `up` starts from an empty cluster, and `./scripts/start.sh` sets it up again (its note that the previous key was not revoked is expected then).
 
-A stack that ran with an earlier `docker-compose.yml`, one without this volume, kept its data inside the OpenSearch container. The first `docker compose up` with this file replaces that container and starts from an empty cluster, as after `docker compose down -v`: run the setup script, restart the API with `docker compose up -d`, and upload the documents again.
+A stack that ran with an earlier `docker-compose.yml`, one without this volume, kept its data inside the OpenSearch container. The first `docker compose up` with this file replaces that container and starts from an empty cluster, as after `docker compose down -v`: run `./scripts/start.sh` and upload the documents again.
 
 The admin password is set only on the first start with an empty volume. From then on it stays the one `.env` held at that moment: editing `.env` does not change it, and with a different password there the health check and the setup script cannot log in.
 
-The key lasts 30 days. Run the setup script again before then to replace it; `docker compose up -d` then restarts the API with the new one.
+The key lasts 30 days. Run `./scripts/start.sh` again before then to replace it.
 
 To change the sign-in password, edit `SCRINIARIUS_PASSWORD` in `.env` and run `docker compose up -d`: the API restarts with it, and every session ends.
 
@@ -87,7 +84,7 @@ The page calls the API at `http://localhost:3000`. The address is fixed in its J
 
 ## Develop
 
-To work on the code with reload on save, run only OpenSearch in Docker (the first steps above, or `docker compose stop api page` if everything is up), and start the API and the page with [bun](https://bun.com/docs/installation) at the version CI and the images use, which `./scripts/bun-version.sh` prints, each in its own terminal:
+To work on the code with reload on save, run only OpenSearch in Docker (`docker compose stop api page` after `./scripts/start.sh`), and start the API and the page with [bun](https://bun.com/docs/installation) at the version CI and the images use, which `./scripts/bun-version.sh` prints, each in its own terminal:
 
 ```bash
 cd backend && bun install
@@ -109,7 +106,7 @@ Vite reads `VITE_API_URL` there too: `VITE_API_URL=http://localhost:3001 bun run
 
 The smoke test above covers the rest against a real OpenSearch. It and the other test scripts sign in first with the password in `.env`; the smoke test also checks the 401 without the cookie, the 403 to another address and the CORS headers the page's address gets back. `./scripts/large-upload-test.sh` uses bun to write a PDF of exactly 50 MiB, the largest the API takes, then uploads it and finds it by its text. Its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes. `./scripts/file-test.sh` uploads the sample PDF under an id holding `/`, downloads it, replaces it with another file and then with none, and deletes the document, counting the files in the API's container at each step. `./scripts/restart-test.sh` uploads the sample PDF, restarts the whole stack with `docker compose down` and `up`, checks that the session from before answers 401, signs in again, and finds the PDF again with the same key and downloads the same bytes. Then it runs the setup script, checks that the script revoked the key from before the restart and that only the new key works, and restarts the API with it.
 
-GitHub Actions runs all of them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other builds the OpenSearch image, starts it with an admin password and a sign-in password made for the run and masked in the logs, and runs the setup script. Then it starts the API and the page from the compose file, runs the smoke test and the large upload, checks that the page is served, runs the file test and the restart test, and last drops the index and checks that no file is left. Both jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions.
+GitHub Actions runs all of them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other runs `./scripts/start.sh` on the fresh checkout and checks that the passwords it wrote are not in its output, then sets a sign-in password with characters a form or a URL would change and runs the script again, which has to keep both passwords and replace the key. Then it runs the smoke test and the large upload, checks that the page is served, runs the file test and the restart test, and last drops the index and checks that no file is left. Both jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions.
 
 Every two months Dependabot opens pull requests to `develop` for new versions of bun in the images, of the packages and of the Actions (`.github/dependabot.yml`).
 
