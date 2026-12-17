@@ -37,4 +37,23 @@ describe('FilesService', () => {
     expect(readdirSync(blocked.dir)).toEqual([basename(target)]);
     rmSync(blocked.dir, { recursive: true });
   });
+
+  it('removes every file of an id but the ones whose hashes it is given', async () => {
+    Bun.env.FILES_DIR = mkdtempSync(join(tmpdir(), 'scriniarius-keep-'));
+    const kept = new FilesService();
+    delete Bun.env.FILES_DIR;
+    const one = await kept.store('harbour', Buffer.from('one'));
+    await kept.store('harbour', Buffer.from('two'));
+    const three = await kept.store('harbour', Buffer.from('three'));
+
+    await kept.remove('harbour', one.hash, three.hash);
+
+    expect(readdirSync(kept.dir).sort()).toEqual(
+      [
+        basename(kept.path('harbour', one.hash)),
+        basename(kept.path('harbour', three.hash)),
+      ].sort(),
+    );
+    rmSync(kept.dir, { recursive: true });
+  });
 });

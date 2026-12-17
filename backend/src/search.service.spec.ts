@@ -160,7 +160,7 @@ describe('SearchService', () => {
   });
 
   it("asks Tesseract about the stored file, and indexes the text it reads as the pipeline would, capped at the pipeline's 100,000 characters", async () => {
-    ocr.read.mockResolvedValue('a quokka'.padEnd(100_001, '.'));
+    ocr.read.mockResolvedValue({ text: 'a quokka'.padEnd(100_001, '.') });
     const photo = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
 
     await service.index(
@@ -200,6 +200,117 @@ describe('SearchService', () => {
       'OCR could not read scan: tesseract failed: no pix returned',
     );
     warn.mockRestore();
+  });
+
+  it('keeps the copy for the viewer beside the file and records its SHA-256', async () => {
+    const view = Buffer.from('%PDF- the text over the scan');
+    ocr.read.mockResolvedValue({ text: 'a quokka', view });
+
+    await service.index({ id: 'scan' }, upload('%PDF- scan', 'scan.pdf'));
+    const [[{ body }]] = client.index.mock.calls as [
+      [{ body: { attachment?: object; view?: object; original: object } }],
+    ];
+    expect(body.view).toEqual({ sha256: sha256(view) });
+    expect(body.attachment).toEqual({
+      content: 'a quokka',
+      content_type: 'application/pdf',
+    });
+    expect(stored()).toEqual(
+      [
+        `${sha256('scan')}-${sha256('%PDF- scan')}`,
+        `${sha256('scan')}-${sha256(view)}`,
+      ].sort(),
+    );
+    expect(readFileSync(files.path('scan', sha256(view)), 'utf8')).toBe(
+      view.toString(),
+    );
+  });
+
+  it('keeps the copy for the viewer of a photo, with its text', async () => {
+    const view = Buffer.from('%PDF- the photo');
+    ocr.read.mockResolvedValue({ text: 'a pangolin', view });
+    const photo = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+
+    await service.index(
+      { id: 'photo' },
+      { buffer: photo, originalname: 'photo.jpg' },
+    );
+    const [[{ body }]] = client.index.mock.calls as [
+      [{ body: { attachment?: object; view?: object } }],
+    ];
+    expect(body.view).toEqual({ sha256: sha256(view) });
+    expect(body.attachment).toEqual({
+      content: 'a pangolin',
+      content_type: 'image/jpeg',
+    });
+    expect(stored()).toContain(`${sha256('photo')}-${sha256(view)}`);
+  });
+
+  it('indexes the text when no copy for the viewer was made', async () => {
+    ocr.read.mockResolvedValue({ text: 'a quokka' });
+
+    await service.index({ id: 'scan' }, upload('%PDF- scan'));
+    const [[{ body }]] = client.index.mock.calls as [
+      [{ body: { attachment?: { content?: string }; view?: object } }],
+    ];
+    expect(body.attachment?.content).toBe('a quokka');
+    expect(body.view).toBeUndefined();
+    expect(stored()).toEqual([`${sha256('scan')}-${sha256('%PDF- scan')}`]);
+  });
+
+  it('removes the old copy when the document is replaced', async () => {
+    ocr.read.mockResolvedValueOnce({
+      text: 'a quokka',
+      view: Buffer.from('%PDF- copy'),
+    });
+    await service.index({ id: 'scan' }, upload('%PDF- scan'));
+    await service.index({ id: 'scan' }, upload('%PDF- digital'));
+
+    expect(stored()).toEqual([`${sha256('scan')}-${sha256('%PDF- digital')}`]);
+  });
+
+  it('deletes the copy for the viewer when the document is deleted', async () => {
+    ocr.read.mockResolvedValue({
+      text: 'a quokka',
+      view: Buffer.from('%PDF- copy'),
+    });
+    await service.index({ id: 'scan' }, upload('%PDF- scan'));
+    client.delete.mockResolvedValue({ statusCode: 200, body: {} });
+
+    await service.deleteDocument('scan');
+    expect(stored()).toEqual([]);
+  });
+
+  it('deletes the copy it wrote when indexing fails', async () => {
+    ocr.read.mockResolvedValue({
+      text: 'a quokka',
+      view: Buffer.from('%PDF- copy'),
+    });
+    client.index.mockRejectedValueOnce(new Error('OpenSearch is down'));
+
+    // Bun's matcher waits for the promise; Promise.resolve lets the test await that before reading the files
+    await Promise.resolve(
+      expect(
+        service.index({ id: 'scan' }, upload('%PDF- scan')),
+      ).rejects.toThrow('OpenSearch is down'),
+    );
+    expect(stored()).toEqual([]);
+  });
+
+  it('keeps the files when indexing the same scan again fails, since the document still points at them', async () => {
+    ocr.read.mockResolvedValue({
+      text: 'a quokka',
+      view: Buffer.from('%PDF- copy'),
+    });
+    await service.index({ id: 'scan' }, upload('%PDF- scan'));
+    client.index.mockRejectedValueOnce(new Error('OpenSearch is down'));
+
+    await Promise.resolve(
+      expect(
+        service.index({ id: 'scan' }, upload('%PDF- scan')),
+      ).rejects.toThrow('OpenSearch is down'),
+    );
+    expect(stored()).toHaveLength(2);
   });
 
   it('indexes a document without a file as it is', async () => {
@@ -292,6 +403,25 @@ describe('SearchService', () => {
     );
   });
 
+  it("gives the path of a document's copy for the viewer", async () => {
+    const view = Buffer.from('%PDF- the text over the scan');
+    await files.store('scan', view);
+    client.get.mockResolvedValue({
+      body: {
+        found: true,
+        _source: { view: { sha256: sha256(view) } },
+      },
+    });
+
+    expect(await service.view('scan')).toEqual({
+      path: files.path('scan', sha256(view)),
+    });
+    expect(client.get).toHaveBeenCalledWith(
+      { index: 'documents', id: 'scan', _source_includes: 'view' },
+      { ignore: [404] },
+    );
+  });
+
   it.each([
     ['there is no such document', { found: false }],
     ['the document has no file', { found: true, _source: {} }],
@@ -310,6 +440,19 @@ describe('SearchService', () => {
     );
   });
 
+  it.each([
+    ['there is no such document', { found: false }],
+    ['the document has no copy', { found: true, _source: {} }],
+    [
+      'its copy is missing',
+      { found: true, _source: { view: { sha256: sha256('gone') } } },
+    ],
+  ])('answers 404 for a viewer copy when %s', (_case, body) => {
+    client.get.mockResolvedValue({ body });
+
+    expect(service.view('harbour')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('answers 404 when the stored hash is not a SHA-256, so no file outside the directory is served', () => {
     const outside = join(tmpdir(), `scriniarius-outside-${Date.now()}`);
     writeFileSync(outside, '%PDF-');
@@ -325,6 +468,7 @@ describe('SearchService', () => {
     expect(service.original('harbour')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+    expect(service.view('harbour')).rejects.toBeInstanceOf(NotFoundException);
     rmSync(outside);
   });
 

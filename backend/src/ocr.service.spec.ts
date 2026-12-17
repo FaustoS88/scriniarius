@@ -1,4 +1,7 @@
 import { describe, expect, it, spyOn } from 'bun:test';
+import { Logger } from '@nestjs/common';
+import { writeFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { fileType, OcrService } from './ocr.service';
 
 describe('fileType', () => {
@@ -25,12 +28,20 @@ type Run = (cmd: string[], input?: Buffer) => Promise<Buffer>;
 const toolsOf = (ocr: OcrService) => ocr as unknown as { run: Run };
 
 describe('OcrService', () => {
-  // A new reader each time, whose tools print `outputs`, keyed by the tool's name
-  const fake = (outputs: Record<string, string>) => {
+  // A new reader each time. The faked Tesseract writes the text and PDF it would write, named after its output path;
+  // the other tools print the output given for their name. `fails` names the tools that fail.
+  const fake = (outputs: Record<string, string> = {}, fails: string[] = []) => {
     const ocr = new OcrService();
-    const run = spyOn(toolsOf(ocr), 'run').mockImplementation((cmd) =>
-      Promise.resolve(Buffer.from(outputs[cmd[0]] ?? '')),
-    );
+    const run = spyOn(toolsOf(ocr), 'run').mockImplementation((cmd) => {
+      if (fails.includes(cmd[0])) throw new Error(`${cmd[0]} failed`);
+      if (cmd[0] === 'tesseract') {
+        const name = basename(cmd[2]);
+        writeFileSync(`${cmd[2]}.txt`, `text read from ${name}`);
+        writeFileSync(`${cmd[2]}.pdf`, `text-only PDF ${name}`);
+        return Promise.resolve(Buffer.alloc(0));
+      }
+      return Promise.resolve(Buffer.from(outputs[cmd[0]] ?? ''));
+    });
     return { ocr, calls: () => run.mock.calls };
   };
 
@@ -41,17 +52,18 @@ describe('OcrService', () => {
     expect(calls().map(([cmd]) => cmd[0])).toEqual(['pdftotext']);
   });
 
-  it('reads with Tesseract only the pages without text, and keeps the order of the pages', async () => {
+  it('reads with Tesseract only the pages without text, and lays their text over them for the viewer', async () => {
     const { ocr, calls } = fake({
       pdftotext: 'the cover\f \n\f',
       pdftoppm: 'PNG of page 2',
-      tesseract: 'a quokka on the scan',
+      qpdf: 'the text over the scan',
     });
 
-    expect(await ocr.read('files/a', 'application/pdf')).toBe(
-      'the cover\na quokka on the scan',
-    );
-    const [, render, read] = calls();
+    const read = await ocr.read('files/a', 'application/pdf');
+    expect(read?.text).toBe('the cover\ntext read from 2');
+    expect(read?.view?.toString()).toBe('the text over the scan');
+    const [pdf, render, tesseract, overlay] = calls();
+    expect(pdf[0]).toEqual(['pdftotext', '-q', 'files/a', '-']);
     expect(render[0]).toEqual([
       'pdftoppm',
       '-r',
@@ -63,20 +75,86 @@ describe('OcrService', () => {
       '2',
       'files/a',
     ]);
-    expect(read[0]).toEqual(['tesseract', 'stdin', 'stdout', '-l', 'eng']);
-    expect(read[1]?.toString()).toBe('PNG of page 2');
-    expect(calls()).toHaveLength(3);
+    const out = tesseract[0][2];
+    expect(tesseract[0]).toEqual([
+      'tesseract',
+      'stdin',
+      out,
+      '-l',
+      'eng',
+      '--dpi',
+      '300',
+      '-c',
+      'textonly_pdf=1',
+      'txt',
+      'pdf',
+    ]);
+    expect(tesseract[1]?.toString()).toBe('PNG of page 2');
+    expect(overlay[0]).toEqual([
+      'qpdf',
+      '--warning-exit-0',
+      'files/a',
+      '--overlay',
+      `${out}.pdf`,
+      '--to=2',
+      '--',
+      '-',
+    ]);
   });
 
-  it('reads a photo with Tesseract, in the languages of OCR_LANGUAGES', async () => {
+  it('lays the text only over the pages Tesseract read, in page order', async () => {
+    const { ocr, calls } = fake({
+      pdftotext: ['cover', '', '', 'back'].join('\f') + '\f',
+      qpdf: 'copy of the scan',
+    });
+
+    const read = await ocr.read('files/a', 'application/pdf');
+    expect(read?.text).toBe('cover\ntext read from 2\ntext read from 3\nback');
+    const tesseract = calls()
+      .filter(([cmd]) => cmd[0] === 'tesseract')
+      .map(([cmd]) => cmd[2]);
+    expect(tesseract.map((p) => basename(p))).toEqual(['2', '3']);
+    expect(calls().at(-1)![0]).toEqual([
+      'qpdf',
+      '--warning-exit-0',
+      'files/a',
+      '--overlay',
+      `${tesseract[0]}.pdf`,
+      '--to=2',
+      '--',
+      '--overlay',
+      `${tesseract[1]}.pdf`,
+      '--to=3',
+      '--',
+      '-',
+    ]);
+  });
+
+  it('reads a photo with Tesseract, at 300 dpi and in the languages of OCR_LANGUAGES, and keeps its one-page PDF', async () => {
     Bun.env.OCR_LANGUAGES = 'eng+ita';
-    const { ocr, calls } = fake({ tesseract: 'un pangolino' });
+    const { ocr, calls } = fake();
     delete Bun.env.OCR_LANGUAGES;
 
-    expect(await ocr.read('files/b', 'image/jpeg')).toBe('un pangolino');
-    expect(calls()).toEqual([
-      [['tesseract', 'files/b', 'stdout', '-l', 'eng+ita'], undefined],
-    ]);
+    const read = await ocr.read('files/b', 'image/jpeg');
+    expect(read?.text).toBe('text read from photo');
+    expect(read?.view?.toString()).toBe('text-only PDF photo');
+    const [[cmd]] = calls() as [[string[]]];
+    expect(cmd.slice(0, 4)).toEqual(['tesseract', 'files/b', cmd[2], '-l']);
+    expect(cmd.slice(4)).toEqual(['eng+ita', '--dpi', '300', 'txt', 'pdf']);
+    expect(basename(cmd[2])).toBe('photo');
+  });
+
+  it('keeps the text when qpdf cannot make the copy for the viewer, and logs why', async () => {
+    const warn = spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const { ocr } = fake({ pdftotext: '\f' }, ['qpdf']);
+
+    expect(await ocr.read('files/a', 'application/pdf')).toEqual({
+      text: 'text read from 1',
+    });
+    expect(warn).toHaveBeenCalledWith(
+      'Could not make the viewer copy of files/a: qpdf failed',
+    );
+    warn.mockRestore();
   });
 
   it('says a tool was stopped, even after it printed something', () => {

@@ -1,4 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export type FileType = 'application/pdf' | 'image/jpeg' | 'image/png';
 
@@ -16,22 +19,52 @@ export function fileType(data: Buffer): FileType | undefined {
 
 const hasText = (text: string) => /\S/.test(text);
 
+// The text Tesseract read, and the copy of the file that carries it for the viewer
+export interface OcrRead {
+  text: string;
+  view?: Buffer;
+}
+
 // Reads with Tesseract the text a file does not carry: a photo, or the pages of a PDF without a text layer
 @Injectable()
 export class OcrService {
   // Tesseract's codes joined by +, installed in the image when it is built
   readonly languages = Bun.env.OCR_LANGUAGES || 'eng';
+  private readonly logger = new Logger(OcrService.name);
 
-  // The text of the file at `path`, page by page; undefined for a PDF with text on every page, which the pipeline reads
-  async read(path: string, type: FileType): Promise<string | undefined> {
-    if (type !== 'application/pdf') return this.tesseract(path);
-    // pdftotext ends every page with a form feed
-    const pages = (await this.run(['pdftotext', '-q', path, '-']))
-      .toString()
-      .split('\f')
-      .slice(0, -1);
-    if (pages.every(hasText)) return undefined;
+  // The text of the file at `path`, page by page, and a copy with that text over it for the viewer;
+  // undefined for a PDF with text on every page, which the pipeline reads and the viewer opens as it is
+  async read(path: string, type: FileType): Promise<OcrRead | undefined> {
+    let pages: string[] | undefined;
+    if (type === 'application/pdf') {
+      // pdftotext ends every page with a form feed
+      pages = (await this.run(['pdftotext', '-q', path, '-']))
+        .toString()
+        .split('\f')
+        .slice(0, -1);
+      if (pages.every(hasText)) return undefined;
+    }
+    const dir = await mkdtemp(join(tmpdir(), 'ocr-'));
+    try {
+      if (pages) return await this.readPages(path, pages, dir);
+      const read = await this.tesseract(path, join(dir, 'photo'), [
+        '--dpi',
+        '300',
+      ]);
+      return read;
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  // Reads the pages without text, and lays their text over them with qpdf; a copy that cannot be made leaves the text alone
+  private async readPages(
+    path: string,
+    pages: string[],
+    dir: string,
+  ): Promise<OcrRead> {
     const texts: string[] = [];
+    const overlaid: number[] = [];
     for (const [i, text] of pages.entries()) {
       if (hasText(text)) {
         texts.push(text);
@@ -40,15 +73,59 @@ export class OcrService {
       const page = String(i + 1);
       const render = ['pdftoppm', '-r', '300', '-png', '-f', page, '-l', page];
       const image = await this.run([...render, path]);
-      texts.push(await this.tesseract('stdin', image));
+      const read = await this.tesseract(
+        'stdin',
+        join(dir, page),
+        ['--dpi', '300', '-c', 'textonly_pdf=1'],
+        image,
+      );
+      texts.push(read.text);
+      overlaid.push(i + 1);
     }
-    return texts.join('\n');
+    const text = texts.join('\n');
+    try {
+      return { text, view: await this.overlay(path, dir, overlaid) };
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Could not make the viewer copy of ${path}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return { text };
+    }
   }
 
-  // The image at `path`, or the one given as input when `path` is stdin
-  private async tesseract(path: string, image?: Buffer): Promise<string> {
-    const args = ['tesseract', path, 'stdout', '-l', this.languages];
-    return (await this.run(args, image)).toString();
+  // The original with the text-only PDF of each page Tesseract read laid over that page
+  private overlay(path: string, dir: string, pages: number[]): Promise<Buffer> {
+    const args = ['qpdf', '--warning-exit-0', path];
+    for (const page of pages) {
+      args.push('--overlay', join(dir, `${page}.pdf`), `--to=${page}`, '--');
+    }
+    args.push('-');
+    return this.run(args);
+  }
+
+  // The text Tesseract reads from the image at `path`, or from the image given as input when `path` is stdin;
+  // `out` names the text and PDF files Tesseract writes beside each other
+  private async tesseract(
+    path: string,
+    out: string,
+    options: string[],
+    image?: Buffer,
+  ): Promise<OcrRead> {
+    const args = [
+      'tesseract',
+      path,
+      out,
+      '-l',
+      this.languages,
+      ...options,
+      'txt',
+      'pdf',
+    ];
+    await this.run(args, image);
+    return {
+      text: await readFile(`${out}.txt`, 'utf8'),
+      view: await readFile(`${out}.pdf`),
+    };
   }
 
   // Runs a tool and gives its output; one that fails throws with what it printed, one that is stopped, as after two minutes, names the signal
