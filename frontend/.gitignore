@@ -5,6 +5,7 @@ logs
 node_modules
 dist
 dist-ssr
+public/pdfjs/
 *.local
 
 # Editor directories and files

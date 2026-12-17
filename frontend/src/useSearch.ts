@@ -10,6 +10,8 @@ export interface SearchHit {
     attachment?: { content?: string; content_type?: string };
     // Set by the API when the document came with a file
     original?: { name: string; size: number; sha256: string };
+    // Set by the API when it made a copy with the text Tesseract read
+    view?: { sha256: string };
   };
   highlight?: Record<string, string[]>;
 }
