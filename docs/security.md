@@ -1,6 +1,6 @@
 # Security choices
 
-- Every route that reads or changes documents needs a session. The session cookie is `HttpOnly` and `SameSite=Strict`, and holds its expiry signed with a random key the API makes each time it starts, so a restart of the API ends every session. Five wrong passwords from one IP address within a minute lock the login from that IP address for the next minute.
+- Every route that reads or changes documents needs a session. The session cookie is `HttpOnly` and `SameSite=Strict`, and holds its expiry signed with a random key the API makes each time it starts, so a restart of the API ends every session. The API checks each sign-in against an argon2id hash of the password, made when it starts. Five wrong passwords from one IP address within a minute lock the login from that IP address for the next minute.
 - The API allows credentials only from the page's address, `PAGE_URL` in `.env` (`http://localhost:5173` by default), and answers 403 to a request whose `Origin` is neither that address nor its own. curl and a click on a file link send no `Origin` and go on to the session check.
 - The API sends `Authorization: ApiKey ...` with a key that can read, write and manage only the `documents` index; on the cluster it gets just `cluster:monitor/main`, for the startup check, and `indices:data/write/bulk`. The key lasts 30 days.
 - `scripts/setup-opensearch.sh` creates the key as admin, writes it to `.env` without printing it, and revokes the previous key only after the new one is saved.
