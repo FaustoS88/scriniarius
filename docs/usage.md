@@ -2,7 +2,9 @@
 
 scriniarius has one account, whose password is `SCRINIARIUS_PASSWORD` in `.env`. The page asks for it, and `POST /auth/login` answers with a session cookie that lasts seven days; `POST /auth/logout` clears it. Every route that reads or changes documents answers 401 without a valid session, while the API reference at `/docs` stays open.
 
-The page posts each PDF to `POST /search/index` as multipart, with the file name as its title. The API checks the fields that come with the file, rejecting any it does not know, turns the file into base64 and indexes the document into the `documents` index through the `attachments` ingest pipeline. The pipeline extracts the text into `attachment.content` and drops the base64, so search hits stay light. A document without a file, with just a title, body and tags, can also come as JSON and is indexed as it is. A document sent without an id gets a UUID, which the answer carries.
+The page posts each PDF or photo to `POST /search/index` as multipart, with the file name as its title. The API checks the fields that come with the file, rejecting any it does not know, turns a PDF with text on every page into base64 and indexes the document into the `documents` index through the `attachments` ingest pipeline. The pipeline extracts the text into `attachment.content` and drops the base64, so search hits stay light. The API takes PDF, JPEG and PNG files, told by their first bytes rather than their names, and answers any other file with 415. When a PDF has a page without text, as a scan does, the API renders that page and Tesseract reads it; a photo is read by Tesseract whole. The API indexes that text into `attachment.content`, every page in order, with the file's type, and the pipeline leaves it as it is, so a scan or a photo is found by its words like any PDF. If the reading fails, the document goes through the pipeline instead and the API logs why.
+
+A document without a file, with just a title, body and tags, can also come as JSON and is indexed as it is. A document sent without an id gets a UUID, which the answer carries.
 
 The API also keeps each uploaded file, in a volume of its own, and records its name, size and SHA-256 with the document. `GET /documents/:id/file` serves it under its original name: a PDF opens in the browser, any other file downloads. On the page, the title of a result with a file links to it. Indexing an id again with another file replaces its file, and without a file removes it.
 
@@ -24,7 +26,7 @@ The API takes files up to 50 MiB and answers 413 to anything larger. The base64 
 
 The pipeline extracts up to 100,000 characters of text from each file. A document sent as JSON can be up to 100 KB.
 
-The text comes from inside the PDF, so a scanned page or a photo, which carries no text, is stored but search does not find it.
+Tesseract takes a few seconds for each page, and uploads go one at a time, so a long scan keeps the next upload waiting. If `pdftotext`, `pdftoppm` or Tesseract runs for more than two minutes, it is stopped and the document goes through the pipeline. Text read by Tesseract is cut at 100,000 characters too. A PDF page that has any text of its own is not read by Tesseract.
 
 A search returns up to 100 hits at a time, paged with `from` and `size`. Paging that is not a number gets a 400. So does paging past the first 10,000 hits, or any other request OpenSearch answers with a 400, and the answer carries OpenSearch's reason.
 

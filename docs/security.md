@@ -7,5 +7,6 @@
 - OpenSearch errors carry the request with its `Authorization` header, so the API logs only their name, status and message.
 - Secrets live in `.env`, which git ignores and `.dockerignore` keeps out of image builds; compose passes each container only what it needs, the admin password to OpenSearch and the key to the API. `.env.example` has empty values, and `scripts/start.sh` writes random passwords to `.env` without printing them.
 - OpenSearch is pinned to 3.10.1 (API keys need 3.7 or later), and the image turns API keys on before the security index is first created: the build fails if that edit does not land.
+- The API takes only PDF, JPEG and PNG files, recognized by their first bytes, and answers any other file with 415, so nothing else reaches OpenSearch or Tesseract.
 - Only a PDF, recognized by its first bytes, is served inline; any other file is served as an attachment, and every file with `X-Content-Type-Options: nosniff`, so an uploaded HTML page never runs from the API's address. Each file is named after the SHA-256 of its document's id and of its content, so no id reaches outside the files directory.
 - This setup is for local development: OpenSearch serves the demo certificate it ships with, signed by its own demo CA, and the API's client accepts it without checking it.
