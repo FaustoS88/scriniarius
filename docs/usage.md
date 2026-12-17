@@ -6,7 +6,9 @@ The page posts each PDF or photo to `POST /search/index` as multipart, with the 
 
 A document without a file, with just a title, body and tags, can also come as JSON and is indexed as it is. A document sent without an id gets a UUID, which the answer carries.
 
-The API also keeps each uploaded file, in a volume of its own, and records its name, size and SHA-256 with the document. `GET /documents/:id/file` serves it under its original name: a PDF opens in the browser, any other file downloads. On the page, the title of a result with a file links to it. Indexing an id again with another file replaces its file, and without a file removes it.
+The API also keeps each uploaded file, in a volume of its own, and records its name, size and SHA-256 with the document. `GET /documents/:id/file` serves it under its original name: a PDF opens in the browser, any other file downloads. For a scan or a photo, the API also keeps a copy for the viewer: a PDF with the text Tesseract read laid over the pages it read, or a one-page PDF for a photo. Its hash is in the document as `view`, and `GET /documents/:id/view` serves it as a PDF. A PDF whose pages all have text has no copy, and the viewer reads the upload. Indexing an id again with another file replaces its file, and without a file removes it; the copy is replaced or removed with the document.
+
+On the page, a plain click on the title of a result with a file opens the viewer: the document appears at the first page with a word of the search, and every match is highlighted. Previous and Next move through the matches, the count says which one is shown, and Esc or Close closes the viewer. The viewer searches the words from the search box: a quoted phrase stays whole, a word after `-` is left out, and the operators `+ | ( ) ~` and a trailing `*` are dropped. Without a `*` only whole words match; with one, a prefix finds longer words. Cmd, Ctrl, Shift or Alt click and the middle button still open the uploaded file in a new tab. A result without a file has no link. A scan or a photo uploaded before the viewer existed has no copy: the scan opens without searchable text, and the photo still downloads from its link.
 
 As you type, the page waits for a 300 ms pause, then calls `GET /search?q=...`. The API runs a `simple_query_string` over every field and finds the documents that have all the words of the query. The page shows each hit with a short excerpt of its text. When the text has the matched words, the excerpt is taken around them and marks them; otherwise it is the start of the text. Before the first upload the answer is an empty list.
 
@@ -18,7 +20,7 @@ curl -b cookies.txt -F file=@report.pdf -F title=report.pdf -F tags=sea -F tags=
 curl -b cookies.txt 'http://localhost:3000/search?q=harbour'
 ```
 
-`DELETE /documents/:id` deletes one document and its file, and `DELETE /search/index` drops the index and every file. `http://localhost:3000/docs` describes the two sign-in routes and the five document routes in OpenAPI, with their parameters, the JSON and multipart bodies and the error answers, and lets you try each one once you have signed in there with `POST /auth/login`; `/docs-json` serves the same document.
+`DELETE /documents/:id` deletes one document and its file, and `DELETE /search/index` drops the index and every file. `http://localhost:3000/docs` describes the two sign-in routes and the six document routes in OpenAPI, with their parameters, the JSON and multipart bodies and the error answers, and lets you try each one once you have signed in there with `POST /auth/login`; `/docs-json` serves the same document.
 
 ## Limits
 
