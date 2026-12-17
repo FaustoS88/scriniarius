@@ -1,7 +1,9 @@
 services:
   opensearch:
-    # Built from the root Dockerfile with docker build
+    # Built from the root Dockerfile when the image is missing, never pulled: no registry holds it
+    build: .
     image: scriniarius-opensearch:latest
+    pull_policy: never
     # The index, the pipeline, the admin user and the API's key live in this volume, so they outlive docker compose down and a rebuilt image;
     # docker compose down -v deletes them. The admin password is the one .env held when the volume was created: editing .env later does not change it
     volumes:
