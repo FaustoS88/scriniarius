@@ -20,7 +20,7 @@
 
 ## Get started
 
-You need Docker and curl.
+You need Git, Docker and curl.
 
 ```bash
 git clone https://github.com/FaustoS88/scriniarius.git && cd scriniarius
