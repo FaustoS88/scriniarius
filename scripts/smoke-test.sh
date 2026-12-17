@@ -42,6 +42,8 @@ s=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: http://evil.example' "$ap
 # The page's address as compose passes it to the API (an exported PAGE_URL wins over .env), in lower case like the headers
 page=${PAGE_URL:-$(. ../.env; printf %s "${PAGE_URL:-}")}
 page=$(printf %s "${page:-http://localhost:5173}" | tr 'A-Z' 'a-z'); page=${page%/}
+# Without the default port, as the API reads the address
+case $page in http://*:80) page=${page%:80} ;; https://*:443) page=${page%:443} ;; esac
 headers=$(curl -sSf -o /dev/null -D - -H "Origin: $page" "$api/search?q=aardvark" | tr -d '\r' | tr 'A-Z' 'a-z')
 case $headers in *"access-control-allow-origin: $page"*) ;; *) echo "smoke test failed: the answer to the page's address did not allow it as origin" >&2; exit 1 ;; esac
 case $headers in *"access-control-allow-credentials: true"*) ;; *) echo "smoke test failed: the answer to the page's address did not allow credentials" >&2; exit 1 ;; esac
