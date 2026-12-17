@@ -16,8 +16,6 @@
 
 A NestJS API, run by bun, sends each file through an OpenSearch ingest pipeline that extracts the text, and a React page searches it as you type.
 
-*A scriniarius was a clerk of the scrinia: the boxes, and later the offices, in which the Romans kept scrolls and documents.*
-
 ![The search page as a word is typed: "archive" finds two PDFs and "invoice" finds one, with the word highlighted in their text](docs/search.gif)
 
 ## How it works
@@ -133,6 +131,10 @@ Every two months Dependabot opens pull requests to `develop` for new versions of
 - `backend/Dockerfile`, `frontend/Dockerfile`: the API on bun, and the page built by Vite on bun and served by nginx. Both build from the repo root.
 - `docker-compose.yml`: a single OpenSearch node with its data volume, the API with its files volume, and the page.
 - `.github/workflows/ci.yml`: the CI jobs and the `CI` check that sums them up.
+
+## The name
+
+A scriniarius was a clerk of the scrinia: the boxes, and later the offices, in which the Romans kept scrolls and documents.
 
 ## License
 
