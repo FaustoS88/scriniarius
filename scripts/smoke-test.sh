@@ -53,6 +53,15 @@ curl -sSf -o /dev/null "$api/search/index" -F "id=$scan_id" -F title=scan.pdf -F
 curl -sSf -o /dev/null "$api/search/index" -F "id=$photo_id" -F title=photo.jpg -F file=@fixtures/photo.jpg
 case $(curl -sSf "$api/search?q=quokka") in *"\"_id\":\"$scan_id\""*) ;; *) echo "smoke test failed: the scanned PDF was not found by a word on it" >&2; exit 1 ;; esac
 case $(curl -sSf "$api/search?q=pangolin") in *"\"_id\":\"$photo_id\""*) ;; *) echo "smoke test failed: the photo was not found by a word on it" >&2; exit 1 ;; esac
+# The viewer copies carry the text Tesseract read; a PDF with text on every page has no copy, and its file is the upload
+viewtext() {
+  curl -sSf "$api/documents/$1/view" | docker compose exec -T api pdftotext -q - -
+}
+case $(viewtext "$scan_id" | tr 'A-Z' 'a-z') in *quokka*) ;; *) echo "smoke test failed: the copy for the viewer of the scan does not hold its text" >&2; exit 1 ;; esac
+case $(viewtext "$photo_id" | tr 'A-Z' 'a-z') in *pangolin*) ;; *) echo "smoke test failed: the copy for the viewer of the photo does not hold its text" >&2; exit 1 ;; esac
+s=$(curl -s -o /dev/null -w '%{http_code}' "$api/documents/$id/view")
+[ "$s" = 404 ] || { echo "smoke test failed: a PDF with text on every page answered $s for its viewer copy, not 404" >&2; exit 1; }
+curl -sSf "$api/documents/$id/file" | cmp -s - fixtures/sample.pdf || { echo "smoke test failed: the file of the PDF with text on every page is not the upload" >&2; exit 1; }
 s=$(printf 'an aardvark\n' | curl -s -o /dev/null -w '%{http_code}' "$api/search/index" -F 'file=@-;filename=note.pdf')
 [ "$s" = 415 ] || { echo "smoke test failed: a text file named .pdf answered $s, not 415" >&2; exit 1; }
 echo "smoke test passed: $id found by the text of its PDF; a scan and a photo by the words on them; all after signing in"
