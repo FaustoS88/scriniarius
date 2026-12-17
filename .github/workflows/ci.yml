@@ -130,7 +130,7 @@ jobs:
           [ -n "$OPENSEARCH_INITIAL_ADMIN_PASSWORD" ] && [ -n "$SCRINIARIUS_PASSWORD" ] || { echo "a password is missing from .env" >&2; exit 1; }
           if grep -qF -e "$OPENSEARCH_INITIAL_ADMIN_PASSWORD" -e "$SCRINIARIUS_PASSWORD" start.log; then echo "a password is in the script's output" >&2; exit 1; fi
       # The sign-in password holds characters a form or a URL would change, so the test scripts show they send it as written
-      - name: Set a sign-in password with a space, &, +, = and %, run the script again, and find both passwords kept and a new key
+      - name: Set a sign-in password with a space, &, +, = and %, run the script again, and find both passwords and the key kept
         run: |
           app_pw="$(openssl rand -hex 12) &+=%"
           echo "::add-mask::$app_pw"
@@ -142,7 +142,7 @@ jobs:
           [ "$(passwords)" = "$before" ] || { echo "the second run changed a password" >&2; exit 1; }
           set -a; . ./.env; set +a
           echo "::add-mask::$OPENSEARCH_API_KEY"
-          [ "$OPENSEARCH_API_KEY_ID" != "$old_id" ] || { echo "the second run kept the key" >&2; exit 1; }
+          [ "$OPENSEARCH_API_KEY_ID" = "$old_id" ] || { echo "the second run replaced a key with weeks left" >&2; exit 1; }
       - run: ./scripts/smoke-test.sh
       - name: Upload the largest PDF the API takes, exactly 50 MiB
         run: ./scripts/large-upload-test.sh
@@ -150,7 +150,7 @@ jobs:
         run: curl -sf http://localhost:5173 | grep -q '<title>scriniarius</title>'
       - name: Download, replace and delete a file
         run: ./scripts/file-test.sh
-      - name: Restart the stack, find a document indexed before it, then replace the key
+      - name: Restart the stack, find a document indexed before it, then replace a key in its last week
         run: ./scripts/restart-test.sh
       # The restart test writes a new key to .env: masked even when the test fails, before the logs below
       - name: Mask the key the restart test wrote
