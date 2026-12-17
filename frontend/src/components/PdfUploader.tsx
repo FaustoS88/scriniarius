@@ -48,8 +48,9 @@ export function PdfUploader({ onSignedOut }: { onSignedOut: () => void }) {
 
   return (
     <div className="upload">
-      <h2>Upload a PDF</h2>
-      <input type="file" accept="application/pdf" onChange={onFileChange} />
+      <h2>Upload a PDF or a photo</h2>
+      {/* The types the API takes; it reads scans and photos with Tesseract */}
+      <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={onFileChange} />
       <button onClick={upload} disabled={!file || uploading}>
         {uploading ? 'Uploading…' : 'Upload'}
       </button>

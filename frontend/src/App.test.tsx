@@ -50,6 +50,16 @@ it('shows each hit with its title, its type and the matched words marked', async
   expect(first.querySelector('.snippet')?.textContent).toBe('the aardvark sleeps');
 });
 
+it('labels a photo read by Tesseract with its type', async () => {
+  const photo: SearchHit = { _id: '3', _source: { title: 'quay.jpg', attachment: { content: 'a pangolin', content_type: 'image/jpeg' } } };
+  answer(200, [photo]);
+  render(<App />);
+  search('pangolin');
+
+  expect(await screen.findByText('quay.jpg')).toBeTruthy();
+  expect(screen.getByRole('listitem').querySelector('.type')?.textContent).toBe('JPEG');
+});
+
 it('shows HTML inside a fragment as text, never as markup', async () => {
   const fragment = '<em>aardvark</em> <img src=x onerror=alert(1)>';
   answer(200, [{ ...pdf, highlight: { 'attachment.content': [fragment] } }]);
