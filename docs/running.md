@@ -10,7 +10,7 @@ cd scriniarius
 
 The first run copies `.env.example` to `.env` and fills in two random passwords without printing them: the admin password of OpenSearch and `SCRINIARIUS_PASSWORD`, the one the page asks for. To choose either one, copy `.env.example` to `.env` yourself and set it there, in single quotes, before the first run; the script fills in only an empty password. Then it builds the images, starts OpenSearch, runs `scripts/setup-opensearch.sh` for the ingest pipeline, the index template and the API's key, starts the API and the page, and waits for both.
 
-Running it again starts the stack if it is stopped and gives the API a new key; `docker compose up -d` starts it and keeps the current key.
+Running it again starts the stack if it is stopped and keeps the API's key while OpenSearch accepts it and it has more than a week left, otherwise gives the API a new one; `docker compose up -d` starts it and keeps the current key.
 
 The API checks OpenSearch and its key when it starts and stops there if either fails; `docker compose logs api` shows `OpenSearch OK 3.10.1` when both are fine. The smoke test uploads a sample PDF through the API, finds it by a word of its text, and deletes what it wrote:
 
@@ -24,7 +24,7 @@ A stack that ran with an earlier `docker-compose.yml`, one without this volume, 
 
 The admin password is set only on the first start with an empty volume. From then on it stays the one `.env` held at that moment: editing `.env` does not change it, and with a different password there the health check and the setup script cannot log in.
 
-The key lasts 30 days. Run `./scripts/start.sh` again before then to replace it.
+The key lasts 30 days. A run of `./scripts/start.sh` replaces it in its last week, after it expires, or when OpenSearch refuses it; other runs keep it.
 
 To change the sign-in password, edit `SCRINIARIUS_PASSWORD` in `.env` and run `docker compose up -d`: the API restarts with it, and every session ends.
 
