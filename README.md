@@ -1,10 +1,20 @@
-# scriniarius
+<h1 align="center">scriniarius</h1>
 
-[![CI](https://github.com/FaustoS88/scriniarius/actions/workflows/ci.yml/badge.svg)](https://github.com/FaustoS88/scriniarius/actions/workflows/ci.yml)
+<p align="center">
+  <em>Upload PDFs and search their text.</em>
+</p>
 
-Upload PDFs and search their text. A NestJS API, run by bun, sends each file through an OpenSearch ingest pipeline that extracts the text, and a React page searches it as you type.
+<p align="center">
+  <a href="https://github.com/FaustoS88/scriniarius/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/FaustoS88/scriniarius/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+  <a href="https://github.com/FaustoS88/scriniarius/actions/workflows/github-code-scanning/codeql?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/FaustoS88/scriniarius/github-code-scanning%2Fcodeql?branch=main&style=flat-square&label=CodeQL" alt="CodeQL"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/FaustoS88/scriniarius?style=flat-square" alt="AGPL-3.0 license"></a>
+</p>
 
-*A scriniarius was a clerk of the scrinia: the boxes, and later the offices, in which the Romans kept scrolls and documents.*
+<p align="center">
+  <a href="#how-it-works">How it works</a> · <a href="#run-it-locally">Run it locally</a> · <a href="#security-choices">Security choices</a> · <a href="#tests">Tests</a> · <a href="#license">License</a>
+</p>
+
+A NestJS API, run by bun, sends each file through an OpenSearch ingest pipeline that extracts the text, and a React page searches it as you type.
 
 ![The search page as a word is typed: "archive" finds two PDFs and "invoice" finds one, with the word highlighted in their text](docs/search.gif)
 
@@ -106,7 +116,9 @@ Vite reads `VITE_API_URL` there too: `VITE_API_URL=http://localhost:3001 bun run
 
 The smoke test above covers the rest against a real OpenSearch. It and the other test scripts sign in first with the password in `.env`; the smoke test also checks the 401 without the cookie, the 403 to another address and the CORS headers the page's address gets back. `./scripts/large-upload-test.sh` uses bun to write a PDF of exactly 50 MiB, the largest the API takes, then uploads it and finds it by its text. Its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes. `./scripts/file-test.sh` uploads the sample PDF under an id holding `/`, downloads it, replaces it with another file and then with none, and deletes the document, counting the files in the API's container at each step. `./scripts/restart-test.sh` uploads the sample PDF, restarts the whole stack with `docker compose down` and `up`, checks that the session from before answers 401, signs in again, and finds the PDF again with the same key and downloads the same bytes. Then it runs the setup script, checks that the script revoked the key from before the restart and that only the new key works, and restarts the API with it.
 
-GitHub Actions runs all of them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other runs `./scripts/start.sh` on the fresh checkout and checks that the passwords it wrote are not in its output, then sets a sign-in password with characters a form or a URL would change and runs the script again, which has to keep both passwords and replace the key. Then it runs the smoke test and the large upload, checks that the page is served, runs the file test and the restart test, and last drops the index and checks that no file is left. Both jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions.
+GitHub Actions runs them on pull requests to `develop` and `main` and on every push to those branches (`.github/workflows/ci.yml`). One job lints, builds and tests the API, and another the page. The smoke job runs `./scripts/start.sh` on the fresh checkout and checks that the passwords it wrote are not in its output, then sets a sign-in password with characters a form or a URL would change and runs the script again, which has to keep both passwords and replace the key. Then it runs the smoke test and the large upload, checks that the page is served, runs the file test and the restart test, and last drops the index and checks that no file is left. These three jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions.
+
+On a pull request, the first job reads the changed files and turns on only the jobs they can affect: a change under `backend/` or `frontend/` runs that side and the smoke job, a change only to Markdown or `docs/` runs none of the three, and any other change, a Dockerfile included, runs all of them. Another job fails a pull request that adds a dependency with a known vulnerability. The last job, `CI`, fails when any job failed or was cancelled, and counts a skipped job as passed.
 
 Every two months Dependabot opens pull requests to `develop` for new versions of bun in the images, of the packages and of the Actions (`.github/dependabot.yml`).
 
@@ -118,7 +130,11 @@ Every two months Dependabot opens pull requests to `develop` for new versions of
 - `Dockerfile`: OpenSearch 3.10.1 with the ingest-attachment plugin and API keys on.
 - `backend/Dockerfile`, `frontend/Dockerfile`: the API on bun, and the page built by Vite on bun and served by nginx. Both build from the repo root.
 - `docker-compose.yml`: a single OpenSearch node with its data volume, the API with its files volume, and the page.
-- `.github/workflows/ci.yml`: the two CI jobs.
+- `.github/workflows/ci.yml`: the CI jobs and the `CI` check that sums them up.
+
+## The name
+
+A scriniarius was a clerk of the scrinia: the boxes, and later the offices, in which the Romans kept scrolls and documents.
 
 ## License
 

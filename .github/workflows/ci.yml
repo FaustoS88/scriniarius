@@ -1,45 +1,105 @@
 name: CI
 
 on:
+  pull_request:
+    branches: [develop, main]
   push:
     branches: [develop, main]
-  pull_request:
+
+concurrency:
+  # Every push to develop or main gets its own group, so none of its runs is cancelled or replaced
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  checks:
-    name: Lint, build and test
+  changes:
+    name: Find what the change can affect
     runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+      smoke: ${{ steps.diff.outputs.smoke }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: diff
+        name: Turn on the jobs the changed files can affect
+        run: |
+          backend=true frontend=true smoke=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # HEAD is the merge commit of the pull request, and HEAD^1 the tip of the base branch
+            files=$(git diff --no-renames --name-only HEAD^1 HEAD)
+            code=$(grep -vE '\.md$|^docs/' <<< "$files" || true)
+            if [ -z "$code" ]; then
+              backend=false frontend=false smoke=false
+            # A Dockerfile turns on every job, since CI takes its bun from the Dockerfiles
+            elif ! grep -qvE '^(backend|frontend)/' <<< "$code" && ! grep -q 'Dockerfile$' <<< "$code"; then
+              grep -q '^backend/' <<< "$code" || backend=false
+              grep -q '^frontend/' <<< "$code" || frontend=false
+            fi
+          fi
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
+
+  backend:
+    name: Lint, build and test the API
+    needs: changes
+    if: needs.changes.outputs.backend != 'false'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v7
       # Dependabot moves the bun of the Dockerfiles but not this file, so CI takes its bun from them
       - name: Take bun's version from the Dockerfiles
         id: bun
+        working-directory: .
         run: |
           version=$(scripts/bun-version.sh)
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ steps.bun.outputs.version }}
-      - name: Backend
-        working-directory: backend
-        run: |
-          bun install --frozen-lockfile
-          bun run lint
-          bun run build
-          bun run test
-      - name: Frontend
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run build
+      - run: bun run test
+
+  frontend:
+    name: Lint, build and test the page
+    needs: changes
+    if: needs.changes.outputs.frontend != 'false'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
         working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      # Dependabot moves the bun of the Dockerfiles but not this file, so CI takes its bun from them
+      - name: Take bun's version from the Dockerfiles
+        id: bun
+        working-directory: .
         run: |
-          bun install --frozen-lockfile
-          bun run lint
-          bun run build
-          bun run test
+          version=$(scripts/bun-version.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.bun.outputs.version }}
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run build
+      - run: bun run test
 
   smoke:
     name: Smoke test against OpenSearch
+    needs: changes
+    if: needs.changes.outputs.smoke != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -115,3 +175,21 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 100 || true
+
+  dependency-review:
+    name: Review new dependencies
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/dependency-review-action@v5
+
+  ci:
+    name: CI
+    if: always()
+    needs: [changes, backend, frontend, smoke, dependency-review]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail when a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
