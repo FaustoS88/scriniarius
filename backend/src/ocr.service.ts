@@ -54,6 +54,8 @@ export class OcrService {
   // Runs a tool and gives its output; one that fails throws with what it printed, one that is stopped, as after two minutes, names the signal
   protected async run(cmd: string[], input?: Buffer): Promise<Buffer> {
     const proc = Bun.spawn(cmd, {
+      // Only PATH, so the API's key and password never reach a tool reading an upload
+      env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
       stdin: input ?? 'ignore',
       stdout: 'pipe',
       stderr: 'pipe',

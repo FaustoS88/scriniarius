@@ -20,7 +20,7 @@ describe('fileType', () => {
   });
 });
 
-// The tools are faked (the last two tests run sh instead); CI's smoke test runs the real ones in the API's image
+// The tools are faked (the last three tests run sh and env instead); CI's smoke test runs the real ones in the API's image
 type Run = (cmd: string[], input?: Buffer) => Promise<Buffer>;
 const toolsOf = (ocr: OcrService) => ocr as unknown as { run: Run };
 
@@ -93,5 +93,12 @@ describe('OcrService', () => {
     expect(
       ocr.run(['sh', '-c', 'echo no such page >&2; exit 3']),
     ).rejects.toThrow('sh failed: no such page');
+  });
+
+  it("gives a tool only PATH, so the API's key and password do not reach it", async () => {
+    const ocr = toolsOf(new OcrService());
+
+    const out = await ocr.run(['env']);
+    expect(out.toString()).toBe(`PATH=${process.env.PATH}\n`);
   });
 });
