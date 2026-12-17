@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 set -a; . ../.env; set +a
 # Always the local API: this test restarts the local stack, so it checks that stack and not one at API_URL
 api=http://localhost:3000
+. ./sign-in.sh
 os=https://localhost:9200
 id="restart/$(date +%s)-$$"
 # The id in a URL path

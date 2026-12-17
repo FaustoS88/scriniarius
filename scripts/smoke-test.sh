@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")"
 api=${API_URL:-http://localhost:3000}
+. ./sign-in.sh
 id="smoke-$(date +%s)-$$"
 text_id= twin_id= long_url=
 
@@ -35,4 +36,13 @@ case $hits in *"\"_id\":\"$id\""*) ;; *) echo "smoke test failed: the PDF $id wa
 case $hits in *"\"_id\":\"$text_id\""*) ;; *) echo "smoke test failed: the document without a file was not found" >&2; exit 1 ;; esac
 case $hits in *"\"_id\":\"$twin_id\""*) ;; *) echo "smoke test failed: the second document without an id was not found" >&2; exit 1 ;; esac
 case $hits in *'"data":'*) echo "smoke test failed: search hits still carry the base64 file" >&2; exit 1 ;; esac
-echo "smoke test passed: $id found by the text of its PDF"
+# Without the cookie the API answers 401; a page at another address gets 403 even with it; the page's address gets credentials back
+s=$(command curl -s -o /dev/null -w '%{http_code}' "$api/search?q=aardvark"); [ "$s" = 401 ] || { echo "smoke test failed: a search without the session cookie answered $s, not 401" >&2; exit 1; }
+s=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: http://evil.example' "$api/search?q=aardvark"); [ "$s" = 403 ] || { echo "smoke test failed: a search from another address answered $s, not 403" >&2; exit 1; }
+# The page's address as compose passes it to the API (an exported PAGE_URL wins over .env), in lower case like the headers
+page=${PAGE_URL:-$(. ../.env; printf %s "${PAGE_URL:-}")}
+page=$(printf %s "${page:-http://localhost:5173}" | tr 'A-Z' 'a-z'); page=${page%/}
+headers=$(curl -sSf -o /dev/null -D - -H "Origin: $page" "$api/search?q=aardvark" | tr -d '\r' | tr 'A-Z' 'a-z')
+case $headers in *"access-control-allow-origin: $page"*) ;; *) echo "smoke test failed: the answer to the page's address did not allow it as origin" >&2; exit 1 ;; esac
+case $headers in *"access-control-allow-credentials: true"*) ;; *) echo "smoke test failed: the answer to the page's address did not allow credentials" >&2; exit 1 ;; esac
+echo "smoke test passed: $id found by the text of its PDF, after signing in"
