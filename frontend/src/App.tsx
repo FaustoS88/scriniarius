@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import './App.css';
-import { API_URL } from './api';
+import { API_URL, apiFetch } from './api';
 import { useSearch, type SearchHit } from './useSearch';
 import { PdfUploader } from './components/PdfUploader';
+import { SignIn } from './components/SignIn';
 
 // Renders OpenSearch's <em> highlight tags as <mark> and everything else as plain text, never as HTML
 function Snippet({ text }: { text: string }) {
@@ -33,61 +34,85 @@ function fileUrl(hit: SearchHit): string | undefined {
 function App() {
   // A ?q= in the URL opens the page on that search
   const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '');
-  const { results, error, loading } = useSearch(query);
+  // Set when the API answers 401 or after signing out; each sign-in bumps the session, so the search runs again
+  const [signedOut, setSignedOut] = useState(false);
+  const [session, setSession] = useState(0);
+  const onSignedOut = useCallback(() => setSignedOut(true), []);
+  const { results, error, loading } = useSearch(query, session, onSignedOut);
+
+  const signIn = () => {
+    setSignedOut(false);
+    setSession(s => s + 1);
+  };
+  const signOut = async () => {
+    const res = await apiFetch('/auth/logout', { method: 'POST' }).catch(() => null);
+    if (res?.ok) setSignedOut(true);
+  };
 
   return (
     <main className="page">
       <header>
         <h1>scriniarius</h1>
         <p className="tagline">Upload PDFs and search their text.</p>
+        {!signedOut && (
+          <button className="sign-out" onClick={signOut}>
+            Sign out
+          </button>
+        )}
       </header>
 
-      <PdfUploader />
+      {signedOut ? (
+        <SignIn onSignedIn={signIn} />
+      ) : (
+        <>
+          <PdfUploader onSignedOut={onSignedOut} />
 
-      <input
-        className="search"
-        type="search"
-        value={query}
-        onChange={e => setQuery(e.target.value)}
-        placeholder="Search the text of your PDFs"
-        aria-label="Search"
-      />
+          <input
+            className="search"
+            type="search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Search the text of your PDFs"
+            aria-label="Search"
+          />
 
-      <p className="status" role="status">
-        {loading ? 'Searching…' : query && !error && results.length === 0 ? 'No matches.' : ''}
-      </p>
-      {error && (
-        <p className="status error" role="alert">
-          {error}
-        </p>
+          <p className="status" role="status">
+            {loading ? 'Searching…' : query && !error && results.length === 0 ? 'No matches.' : ''}
+          </p>
+          {error && (
+            <p className="status error" role="alert">
+              {error}
+            </p>
+          )}
+
+          <ul className="results">
+            {results.map(hit => {
+              const snippet = snippetOf(hit);
+              const title = hit._source.title ?? 'Untitled';
+              const url = fileUrl(hit);
+              return (
+                <li key={hit._id} className="result">
+                  <div className="result-head">
+                    {url ? (
+                      <a className="title" href={url} target="_blank">
+                        {title}
+                      </a>
+                    ) : (
+                      <span className="title">{title}</span>
+                    )}
+                    <span className="type">{fileType(hit)}</span>
+                  </div>
+                  {snippet && (
+                    <p className="snippet">
+                      <Snippet text={snippet} />
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
-
-      <ul className="results">
-        {results.map(hit => {
-          const snippet = snippetOf(hit);
-          const title = hit._source.title ?? 'Untitled';
-          const url = fileUrl(hit);
-          return (
-            <li key={hit._id} className="result">
-              <div className="result-head">
-                {url ? (
-                  <a className="title" href={url} target="_blank">
-                    {title}
-                  </a>
-                ) : (
-                  <span className="title">{title}</span>
-                )}
-                <span className="type">{fileType(hit)}</span>
-              </div>
-              {snippet && (
-                <p className="snippet">
-                  <Snippet text={snippet} />
-                </p>
-              )}
-            </li>
-          );
-        })}
-      </ul>
     </main>
   );
 }

@@ -1,7 +1,8 @@
 import { useState, type ChangeEvent } from 'react';
-import { API_URL, errorMessage } from '../api';
+import { apiFetch, errorMessage } from '../api';
 
-export function PdfUploader() {
+// A 401 calls `onSignedOut`, and the page asks for the password
+export function PdfUploader({ onSignedOut }: { onSignedOut: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -24,11 +25,15 @@ export function PdfUploader() {
       const form = new FormData();
       form.append('title', file.name);
       form.append('file', file);
-      const resp = await fetch(`${API_URL}/search/index`, {
+      const resp = await apiFetch('/search/index', {
         method: 'POST',
         body: form,
       });
 
+      if (resp.status === 401) {
+        onSignedOut();
+        return;
+      }
       if (!resp.ok) {
         throw new Error(`Upload failed: ${await errorMessage(resp)}`);
       }

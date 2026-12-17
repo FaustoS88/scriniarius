@@ -139,3 +139,21 @@ mark {
   background: #f6e3a1;
   color: inherit;
 }
+
+header {
+  position: relative;
+}
+
+.sign-out {
+  position: absolute;
+  top: 0.4rem;
+  right: 0;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid #c9c1b3;
+  border-radius: 8px;
+  background: #fffdf9;
+  color: #5b564e;
+  cursor: pointer;
+}
