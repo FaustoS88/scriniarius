@@ -4,6 +4,7 @@
 set -eu
 cd "$(dirname "$0")"
 api=http://localhost:3000
+. ./sign-in.sh
 id="file/$(date +%s)-$$"
 # The id in a URL path
 enc="file%2F${id#file/}"

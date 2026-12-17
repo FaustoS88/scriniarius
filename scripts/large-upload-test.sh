@@ -4,6 +4,7 @@
 set -eu
 cd "$(dirname "$0")"
 api=${API_URL:-http://localhost:3000}
+. ./sign-in.sh
 id="large-$(date +%s)-$$"
 pdf=$(mktemp)
 

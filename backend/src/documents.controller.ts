@@ -11,6 +11,8 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiTooManyRequestsResponse,
+  ApiForbiddenResponse,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { createReadStream } from 'node:fs';
 import { SearchService } from './search.service';
@@ -26,6 +28,8 @@ function disposition(type: 'inline' | 'attachment', name: string): string {
 }
 
 @Controller('documents')
+@ApiUnauthorizedResponse({ description: 'No valid session: sign in first' })
+@ApiForbiddenResponse({ description: 'Sent from a page at another address' })
 export class DocumentsController {
   constructor(private readonly searchService: SearchService) {}
 

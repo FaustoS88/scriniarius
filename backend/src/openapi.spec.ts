@@ -19,6 +19,7 @@ describe('OpenAPI', () => {
   let doc: OpenAPIObject;
 
   beforeAll(async () => {
+    Bun.env.SCRINIARIUS_PASSWORD = 'test-password';
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(Client)
       .useValue({})
@@ -37,12 +38,14 @@ describe('OpenAPI', () => {
     expect(res.text).toContain('swagger-ui');
   });
 
-  it('describes the five routes and nothing else', () => {
+  it('describes the two sign-in routes and the five document routes, and nothing else', () => {
     expect(
       Object.entries(doc.paths).map(
         ([path, ops]) => `${Object.keys(ops).sort().join(',')} ${path}`,
       ),
     ).toEqual([
+      'post /auth/login',
+      'post /auth/logout',
       'get /search',
       'delete,post /search/index',
       'get /documents/{id}/file',
@@ -89,32 +92,50 @@ describe('OpenAPI', () => {
 
   it('lists every answer of each route', () => {
     const answers = (op?: { responses: object }) => Object.keys(op!.responses);
+    expect(answers(doc.paths['/auth/login'].post)).toEqual([
+      '204',
+      '400',
+      '401',
+      '403',
+      '429',
+    ]);
+    expect(answers(doc.paths['/auth/logout'].post)).toEqual(['204', '403']);
     expect(answers(doc.paths['/search'].get)).toEqual([
       '200',
       '400',
+      '401',
+      '403',
       '429',
       '500',
     ]);
     expect(answers(doc.paths['/search/index'].post)).toEqual([
       '201',
       '400',
+      '401',
+      '403',
       '413',
       '429',
       '500',
     ]);
     expect(answers(doc.paths['/search/index'].delete)).toEqual([
       '200',
+      '401',
+      '403',
       '429',
       '500',
     ]);
     expect(answers(doc.paths['/documents/{id}/file'].get)).toEqual([
       '200',
+      '401',
+      '403',
       '404',
       '429',
       '500',
     ]);
     expect(answers(doc.paths['/documents/{id}'].delete)).toEqual([
       '200',
+      '401',
+      '403',
       '404',
       '429',
       '500',

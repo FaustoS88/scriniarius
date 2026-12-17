@@ -181,3 +181,112 @@ it('opens on the search in the ?q= of the address', async () => {
   expect(await screen.findByText('report.pdf')).toBeTruthy();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+// Answers by method and path, in order for a path that comes up more than once; each call's init is kept to check its credentials
+function route(answers: Record<string, [number, unknown][]>) {
+  return spyOn(globalThis, 'fetch')
+    .mockClear()
+    .mockImplementation((async (url: string, init?: RequestInit) => {
+      const key = `${init?.method ?? 'GET'} ${new URL(url).pathname}`;
+      const [status, body] = answers[key].length > 1 ? answers[key].shift()! : answers[key][0];
+      return new Response(status === 204 ? null : JSON.stringify(body), { status });
+    }) as unknown as typeof fetch);
+}
+
+it('asks for the password after a 401, signs in and searches again, sending every request with credentials', async () => {
+  const fetch = route({
+    'GET /search': [
+      [401, { message: 'Sign in first, at POST /auth/login', statusCode: 401 }],
+      [200, [pdf]],
+    ],
+    'POST /auth/login': [[204, null]],
+  });
+  render(<App />);
+  search('aardvark');
+
+  const password = await screen.findByLabelText('Password');
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  fireEvent.change(password, { target: { value: 'harbour' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  expect(await screen.findByText('report.pdf')).toBeTruthy();
+  const calls = fetch.mock.calls as unknown as [string, RequestInit][];
+  const login = calls.find(([url]) => url === 'http://localhost:3000/auth/login')!;
+  expect(login[1].method).toBe('POST');
+  expect(JSON.parse(login[1].body as string)).toEqual({ password: 'harbour' });
+  expect(calls.map(([url]) => new URL(url).pathname)).toEqual(['/search', '/auth/login', '/search']);
+  expect(calls.every(([, init]) => init.credentials === 'include')).toBe(true);
+});
+
+it('says Searching… after signing in until the search is answered again, never No matches. before it', async () => {
+  route({
+    'GET /search': [
+      [401, { message: 'Sign in first, at POST /auth/login', statusCode: 401 }],
+      [200, []],
+    ],
+    'POST /auth/login': [[204, null]],
+  });
+  const shown: string[] = [];
+  const record = () => shown.push(document.querySelector('[role=status]')?.textContent ?? '');
+  render(
+    <Profiler id="page" onRender={record}>
+      <App />
+    </Profiler>,
+  );
+  search('zebra');
+  fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'harbour' } });
+  const typed = shown.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  expect(await screen.findByText('No matches.')).toBeTruthy();
+  // While the form shows there is no status, so only what the search shows after signing in is kept
+  const after = shown.slice(typed).filter(s => s);
+  expect(after.filter((s, i) => s !== after[i - 1])).toEqual(['Searching…', 'No matches.']);
+});
+
+it('shows why a sign-in failed and keeps the form', async () => {
+  route({
+    'GET /search': [[401, { message: 'Sign in first, at POST /auth/login', statusCode: 401 }]],
+    'POST /auth/login': [[401, { message: 'Wrong password', statusCode: 401 }]],
+  });
+  render(<App />);
+  search('aardvark');
+
+  fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'lighthouse' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Wrong password');
+  expect(screen.getByLabelText('Password')).toBeTruthy();
+});
+
+it('signs out and asks for the password', async () => {
+  const fetch = route({ 'POST /auth/logout': [[204, null]] });
+  render(<App />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+
+  expect(await screen.findByLabelText('Password')).toBeTruthy();
+  const [[url, init]] = fetch.mock.calls as unknown as [string, RequestInit][];
+  expect(url).toBe('http://localhost:3000/auth/logout');
+  expect(init.method).toBe('POST');
+  expect(init.credentials).toBe('include');
+});
+
+it('says why a sign-out failed, keeps the session, and signs out when pressed again', async () => {
+  route({
+    'POST /auth/logout': [
+      [500, { message: 'Internal server error', statusCode: 500 }],
+      [204, null],
+    ],
+  });
+  render(<App />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Sign out failed: Internal server error');
+  expect(screen.getByRole('searchbox', { name: 'Search' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  expect(await screen.findByLabelText('Password')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});

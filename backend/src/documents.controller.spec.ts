@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './app.module';
+import { AuthService, SESSION_COOKIE } from './auth.service';
 import { SearchService } from './search.service';
 
 // Reads any answer as bytes, whatever its type
@@ -34,7 +35,13 @@ describe('DocumentsController', () => {
   const dir = mkdtempSync(join(tmpdir(), 'scriniarius-served-'));
   let app: INestApplication<App>;
 
+  // Every request here comes signed in; the routes without a session are tested in auth.controller.spec.ts
+  let session = '';
+  const signedIn = () =>
+    request.agent(app.getHttpServer()).set('Cookie', session);
+
   beforeAll(async () => {
+    Bun.env.SCRINIARIUS_PASSWORD = 'test-password';
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(Client)
       .useValue({})
@@ -43,6 +50,7 @@ describe('DocumentsController', () => {
       .compile();
     app = moduleRef.createNestApplication({ logger: false });
     await app.init();
+    session = `${SESSION_COOKIE}=${app.get(AuthService).signIn('test-password', 'test')}`;
   });
 
   afterAll(async () => {
@@ -60,7 +68,7 @@ describe('DocumentsController', () => {
   it('serves a PDF inline as application/pdf, under its original name, with nosniff', async () => {
     serve('report.pdf', '%PDF-1.4 the aardvark');
 
-    const res = await request(app.getHttpServer())
+    const res = await signedIn()
       .get('/documents/report/file')
       .buffer(true)
       .parse(bytes)
@@ -78,7 +86,7 @@ describe('DocumentsController', () => {
   it('serves any other file as an application/octet-stream attachment, with nosniff', async () => {
     serve('page.html', '<script>alert(1)</script>');
 
-    const res = await request(app.getHttpServer())
+    const res = await signedIn()
       .get('/documents/page/file')
       .buffer(true)
       .parse(bytes)
@@ -93,9 +101,7 @@ describe('DocumentsController', () => {
   it('gives a name that is not ASCII in full as UTF-8, and in ASCII beside it', async () => {
     serve(`ricevuta è "1".pdf`, '%PDF-1.4');
 
-    const res = await request(app.getHttpServer())
-      .get('/documents/receipt/file')
-      .expect(200);
+    const res = await signedIn().get('/documents/receipt/file').expect(200);
     expect(res.headers['content-disposition']).toBe(
       `inline; filename="ricevuta _ _1_.pdf"; filename*=UTF-8''ricevuta%20%C3%A8%20%221%22.pdf`,
     );
@@ -104,27 +110,21 @@ describe('DocumentsController', () => {
   it('passes an id holding / sent as %2F to the service whole', async () => {
     serve('report.pdf', '%PDF-1.4');
 
-    await request(app.getHttpServer())
-      .get('/documents/a%2F..%2Fb/file')
-      .expect(200);
+    await signedIn().get('/documents/a%2F..%2Fb/file').expect(200);
     expect(service.original).toHaveBeenCalledWith('a/../b');
   });
 
   it('answers 404 when the document has no file', async () => {
     service.original.mockRejectedValue(new NotFoundException());
 
-    await request(app.getHttpServer())
-      .get('/documents/note-1/file')
-      .expect(404);
+    await signedIn().get('/documents/note-1/file').expect(404);
     expect(service.original).toHaveBeenCalledWith('note-1');
   });
 
   it('deletes one document and answers with its id', async () => {
     service.deleteDocument.mockResolvedValue({ deleted: 'a/b' });
 
-    await request(app.getHttpServer())
-      .delete('/documents/a%2Fb')
-      .expect(200, { deleted: 'a/b' });
+    await signedIn().delete('/documents/a%2Fb').expect(200, { deleted: 'a/b' });
     expect(service.deleteDocument).toHaveBeenCalledWith('a/b');
   });
 });

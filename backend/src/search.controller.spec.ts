@@ -14,6 +14,7 @@ import { ApiResponse, Client, errors } from '@opensearch-project/opensearch';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './app.module';
+import { AuthService, SESSION_COOKIE } from './auth.service';
 import { SearchService, type Upload } from './search.service';
 
 // An OpenSearch error as the client throws it, with the request's Authorization header inside
@@ -37,7 +38,13 @@ describe('SearchController', () => {
   };
   let app: INestApplication<App>;
 
+  // Every request here comes signed in; the routes without a session are tested in auth.controller.spec.ts
+  let session = '';
+  const signedIn = () =>
+    request.agent(app.getHttpServer()).set('Cookie', session);
+
   beforeAll(async () => {
+    Bun.env.SCRINIARIUS_PASSWORD = 'test-password';
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(Client)
       .useValue({})
@@ -46,6 +53,7 @@ describe('SearchController', () => {
       .compile();
     app = moduleRef.createNestApplication({ logger: false });
     await app.init();
+    session = `${SESSION_COOKIE}=${app.get(AuthService).signIn('test-password', 'test')}`;
   });
 
   afterAll(() => app.close());
@@ -54,7 +62,7 @@ describe('SearchController', () => {
   it('passes the words and the paging to the service', async () => {
     service.search.mockResolvedValue([{ _id: 'harbour' }]);
 
-    await request(app.getHttpServer())
+    await signedIn()
       .get('/search?q=harbour&from=10&size=20')
       .expect(200, [{ _id: 'harbour' }]);
     expect(service.search).toHaveBeenCalledWith('harbour', 10, 20);
@@ -63,12 +71,12 @@ describe('SearchController', () => {
   it('asks for the first 50 documents when the request gives no words or paging', async () => {
     service.search.mockResolvedValue([]);
 
-    await request(app.getHttpServer()).get('/search').expect(200, []);
+    await signedIn().get('/search').expect(200, []);
     expect(service.search).toHaveBeenCalledWith('', 0, 50);
   });
 
   it('answers 400 to paging that is not a number', async () => {
-    await request(app.getHttpServer()).get('/search?size=ten').expect(400);
+    await signedIn().get('/search?size=ten').expect(400);
     expect(service.search).not.toHaveBeenCalled();
   });
 
@@ -81,7 +89,7 @@ describe('SearchController', () => {
     };
     service.index.mockResolvedValue({ indexed: 'note-1' });
 
-    await request(app.getHttpServer())
+    await signedIn()
       .post('/search/index')
       .send(doc)
       .expect(201, { indexed: 'note-1' });
@@ -93,7 +101,7 @@ describe('SearchController', () => {
     const id = '😀'.repeat(128);
     service.index.mockResolvedValue({ indexed: id });
 
-    await request(app.getHttpServer())
+    await signedIn()
       .post('/search/index')
       .send({ id, title: 'note' })
       .expect(201);
@@ -104,7 +112,7 @@ describe('SearchController', () => {
   it('indexes a file sent as multipart, with the fields beside it', async () => {
     service.index.mockResolvedValue({ indexed: 'harbour' });
 
-    await request(app.getHttpServer())
+    await signedIn()
       .post('/search/index')
       .field('id', 'harbour')
       .field('title', 'harbour.pdf')
@@ -119,7 +127,7 @@ describe('SearchController', () => {
   it("keeps a file's name that is not ASCII as it was sent", async () => {
     service.index.mockResolvedValue({ indexed: 'receipt' });
 
-    await request(app.getHttpServer())
+    await signedIn()
       .post('/search/index')
       .attach('file', Buffer.from('%PDF-1.4'), 'ricevuta è €.pdf')
       .expect(201);
@@ -136,7 +144,7 @@ describe('SearchController', () => {
       service.index.mockResolvedValue({ indexed: 'harbour' });
 
       // superagent sends one `tags` part for each item of the list
-      await request(app.getHttpServer())
+      await signedIn()
         .post('/search/index')
         .field('title', 'harbour.pdf')
         .field('tags', tags)
@@ -151,7 +159,7 @@ describe('SearchController', () => {
     ['only spaces', '   '],
     ['over 512 bytes', '€'.repeat(171)],
   ])('answers 400 to an id sent as multipart that is %s', async (_case, id) => {
-    await request(app.getHttpServer())
+    await signedIn()
       .post('/search/index')
       .field('id', id)
       .attach('file', Buffer.from('%PDF-1.4'), 'note.pdf')
@@ -160,7 +168,7 @@ describe('SearchController', () => {
   });
 
   it('answers 400 to a text field over 100 KB', async () => {
-    await request(app.getHttpServer())
+    await signedIn()
       .post('/search/index')
       .field('body', 'a'.repeat(100 * 1024 + 1))
       .attach('file', Buffer.from('%PDF-1.4'), 'note.pdf')
@@ -172,7 +180,7 @@ describe('SearchController', () => {
   it('takes a file of exactly 50 MiB', async () => {
     service.index.mockResolvedValue({ indexed: 'big' });
 
-    await request(app.getHttpServer())
+    await signedIn()
       .post('/search/index')
       .attach('file', Buffer.alloc(50 * 1024 * 1024), 'big.pdf')
       .expect(201);
@@ -181,7 +189,7 @@ describe('SearchController', () => {
   });
 
   it('answers 413 to a file over 50 MiB', async () => {
-    await request(app.getHttpServer())
+    await signedIn()
       .post('/search/index')
       .attach('file', Buffer.alloc(50 * 1024 * 1024 + 1), 'big.pdf')
       .expect(413);
@@ -214,17 +222,14 @@ describe('SearchController', () => {
       },
     ],
   ])('answers 400 to a document with %s', async (_case, doc) => {
-    await request(app.getHttpServer())
-      .post('/search/index')
-      .send(doc)
-      .expect(400);
+    await signedIn().post('/search/index').send(doc).expect(400);
     expect(service.index).not.toHaveBeenCalled();
   });
 
   it('deletes the index', async () => {
     service.deleteIndex.mockResolvedValue({ acknowledged: true });
 
-    await request(app.getHttpServer())
+    await signedIn()
       .delete('/search/index')
       .expect(200, { acknowledged: true });
   });
@@ -244,13 +249,11 @@ describe('SearchController', () => {
       }),
     );
 
-    await request(app.getHttpServer())
-      .get('/search?q=harbour&from=20000')
-      .expect(400, {
-        statusCode: 400,
-        message:
-          'illegal_argument_exception: [illegal_argument_exception] Reason: Result window is too large',
-      });
+    await signedIn().get('/search?q=harbour&from=20000').expect(400, {
+      statusCode: 400,
+      message:
+        'illegal_argument_exception: [illegal_argument_exception] Reason: Result window is too large',
+    });
   });
 
   it('answers 429 when OpenSearch is too busy to take a document', async () => {
@@ -258,20 +261,17 @@ describe('SearchController', () => {
       openSearchError(429, { error: { type: 'rejected_execution_exception' } }),
     );
 
-    await request(app.getHttpServer())
-      .post('/search/index')
-      .send({ title: 'note' })
-      .expect(429, {
-        statusCode: 429,
-        message: 'OpenSearch is busy, try again',
-      });
+    await signedIn().post('/search/index').send({ title: 'note' }).expect(429, {
+      statusCode: 429,
+      message: 'OpenSearch is busy, try again',
+    });
   });
 
   it('answers 500 to any other OpenSearch failure and logs it without the request headers', async () => {
     const log = spyOn(Logger.prototype, 'error').mockImplementation(() => {});
     service.search.mockRejectedValue(openSearchError(401, 'Unauthorized'));
 
-    await request(app.getHttpServer())
+    await signedIn()
       .get('/search?q=harbour')
       .expect(500, { statusCode: 500, message: 'Internal server error' });
     expect(log).toHaveBeenCalledTimes(1);

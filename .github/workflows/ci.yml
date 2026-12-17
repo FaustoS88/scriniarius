@@ -53,11 +53,14 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ steps.bun.outputs.version }}
-      - name: Write .env with an admin password made for this run
+      # The sign-in password holds characters a form or a URL would change, so the test scripts show they send it as written
+      - name: Write .env with an admin password and a sign-in password made for this run
         run: |
           pw="$(openssl rand -hex 16)Aa1!"
+          app_pw="$(openssl rand -hex 12) &+=%"
           echo "::add-mask::$pw"
-          printf "OPENSEARCH_INITIAL_ADMIN_PASSWORD='%s'\n" "$pw" > .env
+          echo "::add-mask::$app_pw"
+          printf "OPENSEARCH_INITIAL_ADMIN_PASSWORD='%s'\nSCRINIARIUS_PASSWORD='%s'\n" "$pw" "$app_pw" > .env
       - name: Start OpenSearch
         run: |
           docker build -t scriniarius-opensearch:latest .
@@ -70,7 +73,7 @@ jobs:
       - name: Start the API and the page
         run: |
           docker compose up -d --build
-          timeout 120 sh -c 'until curl -sf -o /dev/null http://localhost:3000/search; do sleep 2; done'
+          timeout 120 sh -c 'until curl -sf -o /dev/null http://localhost:3000/docs; do sleep 2; done'
       - run: ./scripts/smoke-test.sh
       - name: Upload the largest PDF the API takes, exactly 50 MiB
         run: ./scripts/large-upload-test.sh
@@ -89,6 +92,7 @@ jobs:
       # Near the end, since it drops the index
       - name: Drop the index and find no file left
         run: |
+          cd scripts && api=http://localhost:3000 && . ./sign-in.sh && cd ..
           curl -sSf -o /dev/null http://localhost:3000/search/index -F id=last -F file=@scripts/fixtures/sample.pdf
           [ -n "$(docker compose exec -T api ls /app/files)" ] || { echo "the upload left no file" >&2; exit 1; }
           curl -sSf -o /dev/null -X DELETE http://localhost:3000/search/index
@@ -96,6 +100,7 @@ jobs:
       # The API creates the index again from the template, so a first file name that looks like a date leaves the field as text
       - name: Index a file named like a date, then another, into the index made again
         run: |
+          cd scripts && api=http://localhost:3000 && . ./sign-in.sh && cd ..
           curl -sSf -o /dev/null http://localhost:3000/search/index -F id=dated -F 'file=@scripts/fixtures/sample.pdf;filename=2026-01-01'
           curl -sSf -o /dev/null http://localhost:3000/search/index -F id=named -F file=@scripts/fixtures/sample.pdf
       - name: Logs on failure

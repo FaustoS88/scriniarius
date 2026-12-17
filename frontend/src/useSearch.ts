@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { API_URL, errorMessage } from './api';
+import { apiFetch, errorMessage } from './api';
 
 // One OpenSearch hit as the backend returns it
 export interface SearchHit {
@@ -14,12 +14,14 @@ export interface SearchHit {
   highlight?: Record<string, string[]>;
 }
 
-// Searches `delay` ms after the query stops changing; a newer query aborts the older request
-export function useSearch(query: string, delay = 300) {
+// Searches `delay` ms after the query stops changing; a newer query aborts the older request. A new `session` searches again,
+// and a 401 calls `onSignedOut` with no results
+export function useSearch(query: string, session: number, onSignedOut: () => void, delay = 300) {
   const [results, setResults] = useState<SearchHit[]>([]);
   const [error, setError] = useState<string | null>(null);
-  // The query that results and error answer
+  // The session and query that results and error answer, so after signing in the same query says loading until it is answered again
   const [searched, setSearched] = useState('');
+  const asked = `${session} ${query}`;
 
   // An emptied query drops the last answer while rendering, as React advises, instead of in the effect
   if (!query && searched) {
@@ -33,10 +35,14 @@ export function useSearch(query: string, delay = 300) {
 
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetch(`${API_URL}/search?q=${encodeURIComponent(query)}`, {
+      apiFetch(`/search?q=${encodeURIComponent(query)}`, {
         signal: controller.signal,
       })
         .then(async res => {
+          if (res.status === 401) {
+            onSignedOut();
+            return [];
+          }
           if (!res.ok) throw new Error(await errorMessage(res));
           return res.json() as Promise<SearchHit[]>;
         })
@@ -50,7 +56,7 @@ export function useSearch(query: string, delay = 300) {
           setError(err instanceof Error ? err.message : String(err));
         })
         .finally(() => {
-          if (!controller.signal.aborted) setSearched(query);
+          if (!controller.signal.aborted) setSearched(asked);
         });
     }, delay);
 
@@ -58,9 +64,9 @@ export function useSearch(query: string, delay = 300) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, delay]);
+  }, [query, asked, onSignedOut, delay]);
 
   // Worked out while rendering, not set in the effect, so the render that brings a new query already says loading
-  const loading = query !== '' && query !== searched;
+  const loading = query !== '' && asked !== searched;
   return { results, error, loading };
 }

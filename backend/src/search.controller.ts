@@ -21,6 +21,8 @@ import {
   ApiPayloadTooLargeResponse,
   ApiQuery,
   ApiTooManyRequestsResponse,
+  ApiForbiddenResponse,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { IndexDocumentDto } from './dto/index-document.dto';
 import { SearchService, type Upload } from './search.service';
@@ -31,6 +33,8 @@ const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const FIELD_LIMITS = { fieldSize: 100 * 1024, fields: 20 };
 
 @Controller('search')
+@ApiUnauthorizedResponse({ description: 'No valid session: sign in first' })
+@ApiForbiddenResponse({ description: 'Sent from a page at another address' })
 export class SearchController {
   constructor(private readonly searchService: SearchService) {}
 
