@@ -243,6 +243,10 @@ describe('SearchController', () => {
         original: { name: 'harbour.pdf', size: 5, sha256: 'abc' },
       },
     ],
+    [
+      'a copy for the viewer set by the client',
+      { title: 'harbour.pdf', view: { sha256: 'abc' } },
+    ],
   ])('answers 400 to a document with %s', async (_case, doc) => {
     await signedIn().post('/search/index').send(doc).expect(400);
     expect(service.index).not.toHaveBeenCalled();
