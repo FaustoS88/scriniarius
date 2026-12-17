@@ -25,10 +25,13 @@ if [ -z "$(. ./.env; printf %s "${SCRINIARIUS_PASSWORD:-}")" ]; then
   echo "sign-in password written to .env"
 fi
 
+# compose prefers a variable exported in the shell over .env, so .env is exported here, and again after the setup writes the new key
+set -a; . ./.env; set +a
 # Every image is built first, so a failed build stops here, before the setup replaces the key of an API that may be running
 docker compose build
 docker compose up -d --wait opensearch
 ./scripts/setup-opensearch.sh
+set -a; . ./.env; set +a
 docker compose up -d
 
 n=0
