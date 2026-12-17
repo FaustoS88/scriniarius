@@ -1,15 +1,16 @@
 #!/bin/sh
-# Uploads scripts/fixtures/sample.pdf through the backend, as the page does, then finds it by a word of its text.
+# Uploads scripts/fixtures/sample.pdf through the backend, as the page does, then finds it by a word of its text;
+# finds a scanned PDF and a photo by a word that Tesseract reads on them, and checks that a text file gets 415.
 set -eu
 cd "$(dirname "$0")"
 api=${API_URL:-http://localhost:3000}
 . ./sign-in.sh
 id="smoke-$(date +%s)-$$"
-text_id= twin_id= long_url=
+text_id= twin_id= long_url= scan_id="scan-$(date +%s)-$$" photo_id="photo-$(date +%s)-$$"
 
 # Deletes this run's documents at exit, so repeated runs do not pile up matches
 cleanup() {
-  for d in "$id" "$text_id" "$twin_id" "$long_url"; do
+  for d in "$id" "$text_id" "$twin_id" "$long_url" "$scan_id" "$photo_id"; do
     [ -n "$d" ] || continue
     curl -s -o /dev/null -X DELETE "$api/documents/$d"
   done
@@ -47,4 +48,11 @@ case $page in http://*:80) page=${page%:80} ;; https://*:443) page=${page%:443} 
 headers=$(curl -sSf -o /dev/null -D - -H "Origin: $page" "$api/search?q=aardvark" | tr -d '\r' | tr 'A-Z' 'a-z')
 case $headers in *"access-control-allow-origin: $page"*) ;; *) echo "smoke test failed: the answer to the page's address did not allow it as origin" >&2; exit 1 ;; esac
 case $headers in *"access-control-allow-credentials: true"*) ;; *) echo "smoke test failed: the answer to the page's address did not allow credentials" >&2; exit 1 ;; esac
-echo "smoke test passed: $id found by the text of its PDF, after signing in"
+# Tesseract reads the scan, a PDF holding only an image, and the photo
+curl -sSf -o /dev/null "$api/search/index" -F "id=$scan_id" -F title=scan.pdf -F file=@fixtures/scan.pdf
+curl -sSf -o /dev/null "$api/search/index" -F "id=$photo_id" -F title=photo.jpg -F file=@fixtures/photo.jpg
+case $(curl -sSf "$api/search?q=quokka") in *"\"_id\":\"$scan_id\""*) ;; *) echo "smoke test failed: the scanned PDF was not found by a word on it" >&2; exit 1 ;; esac
+case $(curl -sSf "$api/search?q=pangolin") in *"\"_id\":\"$photo_id\""*) ;; *) echo "smoke test failed: the photo was not found by a word on it" >&2; exit 1 ;; esac
+s=$(printf 'an aardvark\n' | curl -s -o /dev/null -w '%{http_code}' "$api/search/index" -F 'file=@-;filename=note.pdf')
+[ "$s" = 415 ] || { echo "smoke test failed: a text file named .pdf answered $s, not 415" >&2; exit 1; }
+echo "smoke test passed: $id found by the text of its PDF; a scan and a photo by the words on them; all after signing in"

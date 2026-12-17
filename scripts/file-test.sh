@@ -30,11 +30,10 @@ grep -qi '^content-type: application/pdf' "$tmp/headers" || fail "the PDF was no
 grep -qi '^content-disposition: inline; filename="sample.pdf"' "$tmp/headers" || fail "the PDF was not served inline under its name"
 [ "$(count)" = $((before + 1)) ] || fail "the upload did not leave one file"
 
-printf 'an aardvark in a text file\n' > "$tmp/note.txt"
-curl -sSf -o /dev/null "$api/search/index" -F "id=$id" -F "title=A note" -F "file=@$tmp/note.txt"
+curl -sSf -o /dev/null "$api/search/index" -F "id=$id" -F "title=A photo" -F file=@fixtures/photo.jpg
 s=$(download); [ "$s" = 200 ] || fail "the new version's file route answered $s, not 200"
-cmp -s "$tmp/got" "$tmp/note.txt" || fail "the download is not the new version's file"
-grep -qi '^content-disposition: attachment; filename="note.txt"' "$tmp/headers" || fail "a file that is not a PDF was not served as an attachment"
+cmp -s "$tmp/got" fixtures/photo.jpg || fail "the download is not the new version's file"
+grep -qi '^content-disposition: attachment; filename="photo.jpg"' "$tmp/headers" || fail "a file that is not a PDF was not served as an attachment"
 [ "$(count)" = $((before + 1)) ] || fail "a new version left more than one file for its id"
 
 curl -sSf -o /dev/null -X POST "$api/search/index" -H 'Content-Type: application/json' \
