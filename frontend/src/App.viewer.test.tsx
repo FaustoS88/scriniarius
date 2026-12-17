@@ -152,3 +152,29 @@ it('closes the viewer when it asks to', async () => {
 
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('uses the words of the results shown while a new query is still waiting', async () => {
+  answer([hit]);
+  render(<App />);
+  search('harbour');
+  const link = await screen.findByRole('link', { name: 'report.pdf' });
+
+  search('wind');
+  fireEvent.click(link);
+
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+  expect(shown?.terms).toEqual(['harbour']);
+});
+
+it('closes the viewer when signing out succeeds', async () => {
+  answer([hit]);
+  render(<App />);
+  search('harbour');
+  fireEvent.click(await screen.findByRole('link', { name: 'report.pdf' }));
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+
+  expect(await screen.findByLabelText('Password')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

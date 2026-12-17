@@ -44,3 +44,10 @@ it('keeps a hyphen inside a word and finds no word in an empty search', () => {
   });
   expect(searchTerms(' | ')).toEqual({ terms: [], entireWord: true });
 });
+
+it('does not let a wildcard in an excluded word change the other terms', () => {
+  expect(searchTerms('wind -draft*')).toEqual({
+    terms: ['wind'],
+    entireWord: true,
+  });
+});

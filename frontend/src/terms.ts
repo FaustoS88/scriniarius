@@ -10,21 +10,32 @@ const OPERATORS = /[+|()~"]/g;
 
 export function searchTerms(query: string): SearchTerms {
   const terms: string[] = [];
+  let wildcard = false;
   const quoted = /(-?)"([^"]*)"/g;
   let cursor = 0;
   let match: RegExpExecArray | null;
   while ((match = quoted.exec(query))) {
-    addWords(query.slice(cursor, match.index), terms);
-    if (!match[1] && match[2].trim()) terms.push(match[2].trim());
+    wildcard = addWords(query.slice(cursor, match.index), terms) || wildcard;
+    if (!match[1] && match[2].trim()) {
+      terms.push(match[2].trim());
+      wildcard = wildcard || query.startsWith('*', quoted.lastIndex);
+    }
     cursor = quoted.lastIndex;
   }
-  addWords(query.slice(cursor), terms);
-  return { terms, entireWord: !query.includes('*') };
+  wildcard = addWords(query.slice(cursor), terms) || wildcard;
+  return { terms, entireWord: !wildcard };
 }
 
-function addWords(text: string, terms: string[]) {
+// Returns whether a term that is kept ends with *; an excluded * does not change the other terms
+function addWords(text: string, terms: string[]): boolean {
+  let wildcard = false;
   for (const token of text.replace(OPERATORS, ' ').split(/\s+/)) {
+    const star = /\*+$/.test(token);
     const word = token.replace(/\*+$/, '');
-    if (word && !word.startsWith('-')) terms.push(word);
+    if (word && !word.startsWith('-')) {
+      terms.push(word);
+      wildcard = wildcard || star;
+    }
   }
+  return wildcard;
 }

@@ -39,6 +39,7 @@ export default function Viewer({
   onSignedOut,
 }: ViewerProps) {
   const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -56,13 +57,36 @@ export default function Viewer({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+    const dialog = dialogRef.current;
+    const siblings = dialog?.parentElement
+      ? [...dialog.parentElement.children].filter((el) => el !== dialog)
+      : [];
+    siblings.forEach((el) => el.setAttribute('inert', ''));
     closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
+      if (event.key !== 'Tab' || !dialog) return;
+      const focusable = [
+        ...dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ];
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) return;
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !dialog.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
+      siblings.forEach((el) => el.removeAttribute('inert'));
       previous?.focus();
     };
   }, [onClose]);
@@ -81,6 +105,7 @@ export default function Viewer({
     const controller = new AbortController();
     let loadingTask: PDFDocumentLoadingTask | undefined;
     let viewer: PDFViewer | undefined;
+    let worker: Worker | undefined;
 
     const open = async () => {
       try {
@@ -154,7 +179,8 @@ export default function Viewer({
           });
         };
 
-        GlobalWorkerOptions.workerPort = new PdfWorker();
+        worker = new PdfWorker();
+        GlobalWorkerOptions.workerPort = worker;
         loadingTask = getDocument({
           data,
           cMapUrl: '/pdfjs/cmaps/',
@@ -172,6 +198,10 @@ export default function Viewer({
           `Could not open the document: ${error instanceof Error ? error.message : String(error)}`,
         );
         setStatus('error');
+        worker?.terminate();
+        if (GlobalWorkerOptions.workerPort === worker)
+          GlobalWorkerOptions.workerPort = null;
+        worker = undefined;
       }
     };
     void open();
@@ -182,7 +212,13 @@ export default function Viewer({
       findRef.current = null;
       viewer?.setDocument(null);
       viewer?.cleanup();
-      void loadingTask?.destroy();
+      const task = loadingTask;
+      const pdfWorker = worker;
+      if (GlobalWorkerOptions.workerPort === pdfWorker)
+        GlobalWorkerOptions.workerPort = null;
+      void (task ? task.destroy() : Promise.resolve())
+        .catch(() => {})
+        .finally(() => pdfWorker?.terminate());
     };
   }, [path, terms, entireWord, onSignedOut]);
 
@@ -196,6 +232,7 @@ export default function Viewer({
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
+      ref={dialogRef}
     >
       <header className="viewer-bar">
         <h2 id={titleId}>{title}</h2>

@@ -5,6 +5,7 @@ import { useSearch, type SearchHit } from './useSearch';
 import { searchTerms } from './terms';
 import { PdfUploader } from './components/PdfUploader';
 import { SignIn } from './components/SignIn';
+import ViewerBoundary from './components/ViewerBoundary';
 
 // PDF.js and its styles are downloaded only when a result opens
 const Viewer = lazy(() => import('./components/Viewer'));
@@ -61,7 +62,7 @@ function App() {
     setViewing(null);
   }, []);
   const closeViewer = useCallback(() => setViewing(null), []);
-  const { results, error, loading } = useSearch(query, session, onSignedOut);
+  const { results, error, loading, answeredQuery } = useSearch(query, session, onSignedOut);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
   // A plain click opens the viewer; a modifier or a middle click still opens the file in a new tab
@@ -75,7 +76,7 @@ function App() {
       title: hit._source.title ?? 'Untitled',
       path: `/documents/${id}/${hasView ? 'view' : 'file'}`,
       original: url,
-      ...searchTerms(query),
+      ...searchTerms(answeredQuery),
     });
   };
 
@@ -90,7 +91,7 @@ function App() {
       const res = await apiFetch('/auth/logout', { method: 'POST' });
       if (!res.ok) throw new Error(await errorMessage(res));
       setSignOutError(null);
-      setSignedOut(true);
+      onSignedOut();
     } catch (err: unknown) {
       setSignOutError(`Sign out failed: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -172,17 +173,19 @@ function App() {
       )}
 
       {viewing && (
-        <Suspense fallback={<p className="viewer-message">Opening…</p>}>
-          <Viewer
-            title={viewing.title}
-            path={viewing.path}
-            original={viewing.original}
-            terms={viewing.terms}
-            entireWord={viewing.entireWord}
-            onClose={closeViewer}
-            onSignedOut={onSignedOut}
-          />
-        </Suspense>
+        <ViewerBoundary onClose={closeViewer} original={viewing.original}>
+          <Suspense fallback={<p className="viewer-message">Opening…</p>}>
+            <Viewer
+              title={viewing.title}
+              path={viewing.path}
+              original={viewing.original}
+              terms={viewing.terms}
+              entireWord={viewing.entireWord}
+              onClose={closeViewer}
+              onSignedOut={onSignedOut}
+            />
+          </Suspense>
+        </ViewerBoundary>
       )}
     </main>
   );
