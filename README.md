@@ -21,7 +21,7 @@ As you type, the page waits for a 300 ms pause, then calls `GET /search?q=...`. 
 From a terminal, signing in with the password, typed without showing it, then the same upload with two tags, one part for each, and a search:
 
 ```bash
-read -rs pw && curl -c cookies.txt --data-urlencode "password=$pw" http://localhost:3000/auth/login
+IFS= read -rs pw && curl -c cookies.txt --data-urlencode "password=$pw" http://localhost:3000/auth/login
 curl -b cookies.txt -F file=@report.pdf -F title=report.pdf -F tags=sea -F tags=harbour http://localhost:3000/search/index
 curl -b cookies.txt 'http://localhost:3000/search?q=harbour'
 ```
@@ -40,7 +40,7 @@ When OpenSearch is too busy to take a document, for instance with two large uplo
 
 ## Security choices
 
-- Every route that reads or changes documents needs a session. The session cookie is `HttpOnly` and `SameSite=Strict`, and holds its expiry signed with a key derived from the password, so changing the password ends every session. Five wrong passwords from one IP address within a minute lock the login from that IP address for the next minute.
+- Every route that reads or changes documents needs a session. The session cookie is `HttpOnly` and `SameSite=Strict`, and holds its expiry signed with a random key the API makes each time it starts, so a restart of the API ends every session. Five wrong passwords from one IP address within a minute lock the login from that IP address for the next minute.
 - The API allows credentials only from the page's address, `PAGE_URL` in `.env` (`http://localhost:5173` by default), and answers 403 to a request whose `Origin` is neither that address nor its own. curl and a click on a file link send no `Origin` and go on to the session check.
 - The API sends `Authorization: ApiKey ...` with a key that can read, write and manage only the `documents` index; on the cluster it gets just `cluster:monitor/main`, for the startup check, and `indices:data/write/bulk`. The key lasts 30 days.
 - `scripts/setup-opensearch.sh` creates the key as admin, writes it to `.env` without printing it, and revokes the previous key only after the new one is saved.
@@ -81,7 +81,7 @@ The admin password is set only on the first start with an empty volume. From the
 
 The key lasts 30 days. Run the setup script again before then to replace it; `docker compose up -d` then restarts the API with the new one.
 
-To change the sign-in password, edit `SCRINIARIUS_PASSWORD` in `.env` and run `docker compose up -d`: the API restarts with it, and every session signed with the old one ends.
+To change the sign-in password, edit `SCRINIARIUS_PASSWORD` in `.env` and run `docker compose up -d`: the API restarts with it, and every session ends.
 
 The page calls the API at `http://localhost:3000`. The address is fixed in its JavaScript when the page is built, so to call the API somewhere else, set `VITE_API_URL=https://api.example.com` in `.env`, where compose reads it for every later build too, and rebuild the page with `docker compose up -d --build page`. A page served at another address than `http://localhost:5173` also needs that address in `PAGE_URL`, and `docker compose up -d` to restart the API. The session cookie is `SameSite=Strict`, so the page and the API need to share a site, such as one domain on two ports.
 
@@ -107,7 +107,7 @@ Vite reads `VITE_API_URL` there too: `VITE_API_URL=http://localhost:3001 bun run
 
 `cd frontend && bun test` renders the page in happy-dom with `fetch` faked. It checks the results, with the matched words marked and any other HTML shown as text, the link to a result's file, the empty and error states, `?q=` in the address, the upload, and signing in and out, with every request sent with credentials.
 
-The smoke test above covers the rest against a real OpenSearch. It and the other test scripts sign in first with the password in `.env`; the smoke test also checks the 401 without the cookie, the 403 to another address and the CORS headers the page's address gets back. `./scripts/large-upload-test.sh` uses bun to write a PDF of exactly 50 MiB, the largest the API takes, then uploads it and finds it by its text. Its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes. `./scripts/file-test.sh` uploads the sample PDF under an id holding `/`, downloads it, replaces it with another file and then with none, and deletes the document, counting the files in the API's container at each step. `./scripts/restart-test.sh` uploads the sample PDF, restarts the whole stack with `docker compose down` and `up`, and finds the PDF again with the same key and downloads the same bytes. Then it runs the setup script, checks that the script revoked the key from before the restart and that only the new key works, and restarts the API with it.
+The smoke test above covers the rest against a real OpenSearch. It and the other test scripts sign in first with the password in `.env`; the smoke test also checks the 401 without the cookie, the 403 to another address and the CORS headers the page's address gets back. `./scripts/large-upload-test.sh` uses bun to write a PDF of exactly 50 MiB, the largest the API takes, then uploads it and finds it by its text. Its base64 fits in one JSON string only because the compose file raises OpenSearch's limit, so the test fails if that line goes. `./scripts/file-test.sh` uploads the sample PDF under an id holding `/`, downloads it, replaces it with another file and then with none, and deletes the document, counting the files in the API's container at each step. `./scripts/restart-test.sh` uploads the sample PDF, restarts the whole stack with `docker compose down` and `up`, checks that the session from before answers 401, signs in again, and finds the PDF again with the same key and downloads the same bytes. Then it runs the setup script, checks that the script revoked the key from before the restart and that only the new key works, and restarts the API with it.
 
 GitHub Actions runs all of them on every pull request and on every push to `develop` and `main` (`.github/workflows/ci.yml`). One job lints, builds and tests the API and the page. The other builds the OpenSearch image, starts it with an admin password and a sign-in password made for the run and masked in the logs, and runs the setup script. Then it starts the API and the page from the compose file, runs the smoke test and the large upload, checks that the page is served, runs the file test and the restart test, and last drops the index and checks that no file is left. Both jobs install the bun that the Dockerfiles pin, and stop if the Dockerfiles pin different versions.
 
