@@ -19,10 +19,12 @@ function snippetOf(hit: SearchHit): string | undefined {
   return text?.trim().slice(0, 160);
 }
 
+const TYPE_LABELS: Record<string, string> = { 'application/pdf': 'PDF', 'image/jpeg': 'JPEG', 'image/png': 'PNG' };
+
 function fileType(hit: SearchHit): string {
   const type = hit._source.attachment?.content_type?.split(';')[0];
   if (!type) return 'note';
-  return type === 'application/pdf' ? 'PDF' : type;
+  return TYPE_LABELS[type] ?? type;
 }
 
 // An id that is exactly . or .. cannot be reached in a URL path, so its document gets no link
@@ -62,7 +64,7 @@ function App() {
     <main className="page">
       <header>
         <h1>scriniarius</h1>
-        <p className="tagline">Upload PDFs and search their text.</p>
+        <p className="tagline">Upload PDFs and photos, then search their text.</p>
         {!signedOut && (
           <button className="sign-out" onClick={signOut}>
             Sign out

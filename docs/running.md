@@ -12,7 +12,7 @@ The first run copies `.env.example` to `.env` and fills in two random passwords 
 
 Running it again starts the stack if it is stopped and keeps the API's key while OpenSearch accepts it and it has more than a week left, otherwise gives the API a new one; `docker compose up -d` starts it and keeps the current key.
 
-The API checks OpenSearch and its key when it starts and stops there if either fails; `docker compose logs api` shows `OpenSearch OK 3.10.1` when both are fine. The smoke test uploads a sample PDF through the API, finds it by a word of its text, and deletes what it wrote:
+The API checks OpenSearch and its key when it starts and stops there if either fails; `docker compose logs api` shows `OpenSearch OK 3.10.1` when both are fine. The smoke test uploads a sample PDF, a scan and a photo through the API, finds each by a word on it, and deletes what it wrote:
 
 ```bash
 ./scripts/smoke-test.sh
@@ -25,6 +25,8 @@ A stack that ran with an earlier `docker-compose.yml`, one without this volume, 
 The admin password is set only on the first start with an empty volume. From then on it stays the one `.env` held at that moment: editing `.env` does not change it, and with a different password there the health check and the setup script cannot log in.
 
 The key lasts 30 days. A run of `./scripts/start.sh` replaces it in its last week, after it expires, or when OpenSearch refuses it; other runs keep it.
+
+Tesseract reads scans and photos in English. To read other languages, set `OCR_LANGUAGES` in `.env` to Tesseract's codes joined by `+`, such as `eng+ita+spa`, and run `./scripts/start.sh`: it rebuilds the API's image with those languages. Every extra language makes each page slower to read.
 
 To change the sign-in password, edit `SCRINIARIUS_PASSWORD` in `.env` and run `docker compose up -d`: the API restarts with it, and every session ends.
 

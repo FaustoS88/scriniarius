@@ -176,13 +176,35 @@ describe('SearchController', () => {
     expect(service.index).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['a text file named .pdf', Buffer.from('an aardvark\n'), 'note.pdf'],
+    ['an HTML page', Buffer.from('<!doctype html><p>hi'), 'page.html'],
+  ])('answers 415 to %s, before the service', async (_, content, name) => {
+    await signedIn()
+      .post('/search/index')
+      .attach('file', content, name)
+      .expect(415, {
+        message: 'Only PDF, JPEG and PNG files can be indexed',
+        error: 'Unsupported Media Type',
+        statusCode: 415,
+      });
+    expect(service.index).not.toHaveBeenCalled();
+  });
+
   // multer 2 gives busboy one byte more than its fileSize, so the limit itself is taken
   it('takes a file of exactly 50 MiB', async () => {
     service.index.mockResolvedValue({ indexed: 'big' });
 
     await signedIn()
       .post('/search/index')
-      .attach('file', Buffer.alloc(50 * 1024 * 1024), 'big.pdf')
+      .attach(
+        'file',
+        Buffer.concat([
+          Buffer.from('%PDF-'),
+          Buffer.alloc(50 * 1024 * 1024 - 5),
+        ]),
+        'big.pdf',
+      )
       .expect(201);
     const [, file] = service.index.mock.calls[0] as [object, Upload];
     expect(file.buffer.length).toBe(50 * 1024 * 1024);

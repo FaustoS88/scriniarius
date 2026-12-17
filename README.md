@@ -1,7 +1,7 @@
 <h1 align="center">scriniarius</h1>
 
 <p align="center">
-  <em>Upload your PDFs, then find any of them by a word inside, as you type.<br>Your documents stay on your machine.</em>
+  <em>Upload your PDFs, scans and photos, then find any of them by a word inside, as you type.<br>Your documents stay on your machine.</em>
 </p>
 
 <p align="center">
@@ -34,7 +34,8 @@ Then open http://localhost:5173 and sign in with `SCRINIARIUS_PASSWORD`, which t
 | You want | scriniarius gives you |
 |---|---|
 | To find a PDF by a word in it | Search as you type over the text of every file, with an excerpt around the match and the words marked |
-| To read the original | A result from an uploaded PDF opens the original |
+| To find a scan or a photo | OCR with Tesseract reads scanned pages and JPEG or PNG photos on your machine, so their words are found too |
+| To read the original | Each result with a file links to the file you uploaded |
 | To keep it private | One password in front of every document, on your own machine |
 | To start without reading a manual | One command that writes the passwords, builds the images and starts the stack |
 | An archive that lasts | Documents and files that survive restarts and rebuilds, in Docker volumes |
@@ -42,21 +43,23 @@ Then open http://localhost:5173 and sign in with `SCRINIARIUS_PASSWORD`, which t
 
 ## Under the hood
 
-A NestJS API, run by bun, sends each file through an OpenSearch ingest pipeline that extracts the text, and a React page searches it as you type.
+A NestJS API, run by bun, sends each file through an OpenSearch ingest pipeline that extracts the text, or through Tesseract where there is no text to extract, and a React page searches it as you type.
 
 ```mermaid
 flowchart LR
   page["React page"] -->|"upload, search"| api["NestJS API on bun"]
   api -->|"index through the ingest pipeline"| os[("OpenSearch")]
+  api -->|"read scans and photos"| ocr["Tesseract OCR"]
   api -->|"keep the original"| files[("files volume")]
 ```
 
-- **The pipeline does the reading.** OpenSearch's attachment processor extracts the text with Apache Tika, then the pipeline drops the file's base64, so the index holds text and search hits stay light.
+- **The pipeline does the reading.** For a PDF with text on every page, OpenSearch's attachment processor extracts the text with Apache Tika, then the pipeline drops the file's base64, so the index holds text and search hits stay light.
+- **OCR reads what has no text.** The API reads each PDF page with `pdftotext`. Pages without text, and photos, go to Tesseract OCR in the API's container, and the API indexes the text of every page, or of the photo, where the pipeline would have put it.
 - **The API never holds admin rights.** It talks to OpenSearch with an API key that can read, write and manage the `documents` index and make only the two cluster calls it needs. The setup script creates it and writes it to `.env` without printing it, and `./scripts/start.sh` replaces it when run in its last week or later.
 - **Sign-in is simple and strict.** One password, checked against its argon2id hash; an `HttpOnly`, `SameSite=Strict` cookie signed with a key the API makes when it starts; and an address that gets the password wrong five times in a minute is locked out for the next one.
 - **An uploaded file cannot turn into a web page.** Only a PDF opens in the browser, anything else downloads, and every file goes out with `nosniff`. Each is stored under a hash, so no id reaches outside the files directory.
 - **A string stays a string.** An index template turns off date detection, so a file named like a date does not break the next upload.
-- **CI starts the real stack.** Next to unit tests with a fake OpenSearch, the smoke job starts the stack with the command above, uploads, searches, restarts it and checks the files, and one required check sums up every job.
+- **CI starts the real stack.** Next to unit tests with a fake OpenSearch, the smoke job starts the stack with the command above, finds a PDF, a scan and a photo by their words, restarts the stack and checks the files, and one required check sums up every job.
 
 ## Documentation
 

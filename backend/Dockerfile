@@ -8,6 +8,13 @@ COPY backend ./
 RUN bun run build
 
 FROM oven/bun:1.4.5-slim
+# Tesseract reads scans and photos in the languages of OCR_LANGUAGES, Tesseract's codes joined by + (eng+ita); poppler-utils reads and renders PDF pages
+ARG OCR_LANGUAGES=eng
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr \
+    $(echo "$OCR_LANGUAGES" | tr '+_' ' -' | sed 's/[^ ][^ ]*/tesseract-ocr-&/g') \
+ && rm -rf /var/lib/apt/lists/*
+ENV OCR_LANGUAGES=$OCR_LANGUAGES
 WORKDIR /app
 COPY backend/package.json backend/bun.lock ./
 RUN bun install --frozen-lockfile --production

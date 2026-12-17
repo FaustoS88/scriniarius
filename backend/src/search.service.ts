@@ -1,10 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Client, errors } from '@opensearch-project/opensearch';
 import { randomUUID } from 'node:crypto';
 import { IndexDocumentDto } from './dto/index-document.dto';
 import { FilesService } from './files.service';
+import { fileType, OcrService } from './ocr.service';
 
 const INDEX = 'documents';
+// As much text as the attachments pipeline extracts from a file
+const MAX_TEXT = 100_000;
 
 // A file as multer gives it
 export interface Upload {
@@ -16,10 +19,12 @@ export interface Upload {
 export class SearchService {
   // Uploads and deletes run one at a time, in the order they came: enough for one person's archive
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly logger = new Logger(SearchService.name);
 
   constructor(
     private readonly client: Client,
     private readonly files: FilesService,
+    private readonly ocr: OcrService,
   ) {}
 
   private inTurn<T>(task: () => Promise<T>): Promise<T> {
@@ -59,7 +64,8 @@ export class SearchService {
     return response.body.hits.hits;
   }
 
-  // The attachments pipeline extracts the text of the file, which it reads as base64 from `data`; refresh makes the document searchable at once
+  // The attachments pipeline extracts the text of the file, which it reads as base64 from `data`; refresh makes the document searchable at once.
+  // Text that Tesseract reads goes in as `attachment` instead, which the pipeline leaves as it is.
   // Writes the new file, points the document at it, then deletes the id's older files
   index(doc: IndexDocumentDto, file?: Upload): Promise<{ indexed: string }> {
     return this.inTurn(async () => {
@@ -68,9 +74,26 @@ export class SearchService {
       let body: object = doc;
       if (file) {
         stored = await this.files.store(id, file.buffer);
+        const type = fileType(file.buffer);
+        // A failed reading leaves the file to the pipeline
+        const text =
+          type &&
+          (await this.ocr
+            .read(this.files.path(id, stored.hash), type)
+            .catch((error: Error) => {
+              this.logger.warn(`OCR could not read ${id}: ${error.message}`);
+              return undefined;
+            }));
         body = {
           ...doc,
-          data: file.buffer.toString('base64'),
+          ...(text === undefined
+            ? { data: file.buffer.toString('base64') }
+            : {
+                attachment: {
+                  content: text.slice(0, MAX_TEXT),
+                  content_type: type,
+                },
+              }),
           original: {
             name: file.originalname,
             size: file.buffer.length,

@@ -22,6 +22,12 @@ afterEach(() => {
 
 const pdf = new File(['%PDF-1.4 aardvark'], 'report.pdf', { type: 'application/pdf' });
 
+it('offers the PDFs, JPEGs and PNGs the API takes', () => {
+  const { container } = render(<PdfUploader onSignedOut={() => {}} />);
+
+  expect(container.querySelector('input[type=file]')?.getAttribute('accept')).toBe('application/pdf,image/jpeg,image/png');
+});
+
 it('posts the chosen PDF as multipart with its name and shows the id it was indexed with', async () => {
   const fetch = answer(201, { indexed: '42' });
   upload(pdf);
