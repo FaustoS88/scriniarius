@@ -23,6 +23,13 @@ describe('AuthService', () => {
     expect(() => new AuthService()).toThrow('SCRINIARIUS_PASSWORD');
   });
 
+  it('holds an argon2id hash of the password, not the password', () => {
+    const fields = JSON.stringify(Object.values(withPassword('harbour')));
+
+    expect(fields).toContain('$argon2id$');
+    expect(fields).not.toContain('harbour');
+  });
+
   it('accepts a session for seven days from signing in, and not after', () => {
     const auth = withPassword('harbour');
     const session = auth.signIn('harbour', 'ip', 0);
