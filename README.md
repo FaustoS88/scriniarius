@@ -1,8 +1,20 @@
-# scriniarius
+<h1 align="center">scriniarius</h1>
 
-[![CI](https://github.com/FaustoS88/scriniarius/actions/workflows/ci.yml/badge.svg)](https://github.com/FaustoS88/scriniarius/actions/workflows/ci.yml)
+<p align="center">
+  <em>Upload PDFs and search their text.</em>
+</p>
 
-Upload PDFs and search their text. A NestJS API, run by bun, sends each file through an OpenSearch ingest pipeline that extracts the text, and a React page searches it as you type.
+<p align="center">
+  <a href="https://github.com/FaustoS88/scriniarius/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/FaustoS88/scriniarius/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+  <a href="https://github.com/FaustoS88/scriniarius/actions/workflows/github-code-scanning/codeql?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/FaustoS88/scriniarius/github-code-scanning%2Fcodeql?branch=main&style=flat-square&label=CodeQL" alt="CodeQL"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/FaustoS88/scriniarius?style=flat-square" alt="AGPL-3.0 license"></a>
+</p>
+
+<p align="center">
+  <a href="#how-it-works">How it works</a> · <a href="#run-it-locally">Run it locally</a> · <a href="#security-choices">Security choices</a> · <a href="#tests">Tests</a> · <a href="#license">License</a>
+</p>
+
+A NestJS API, run by bun, sends each file through an OpenSearch ingest pipeline that extracts the text, and a React page searches it as you type.
 
 *A scriniarius was a clerk of the scrinia: the boxes, and later the offices, in which the Romans kept scrolls and documents.*
 
