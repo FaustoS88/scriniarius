@@ -27,6 +27,8 @@ export interface Upload {
 export class SearchService {
   // File stores, index writes and deletes run one at a time; an upload reads its text before taking a turn
   private queue: Promise<unknown> = Promise.resolve();
+  // OCR reads one upload at a time, without holding the queue that changes the index and files
+  private ocrQueue: Promise<unknown> = Promise.resolve();
   // Uploads and deletes of the same id take turns, in the order they came
   private readonly idTurns = new Map<string, Promise<unknown>>();
   private readonly logger = new Logger(SearchService.name);
@@ -40,6 +42,12 @@ export class SearchService {
   private inTurn<T>(task: () => Promise<T>): Promise<T> {
     const result = this.queue.then(task);
     this.queue = result.catch(() => {});
+    return result;
+  }
+
+  private inOcrTurn<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.ocrQueue.then(task);
+    this.ocrQueue = result.catch(() => {});
     return result;
   }
 
@@ -92,7 +100,9 @@ export class SearchService {
     return this.inIdTurn(id, async () => {
       const type = file && fileType(file.buffer);
       const read =
-        file && type ? await this.readUpload(id, file, type) : undefined;
+        file && type
+          ? await this.inOcrTurn(() => this.readUpload(id, file, type))
+          : undefined;
       return this.inTurn(async () => {
         let stored: { hash: string; written: boolean } | undefined;
         let view: { hash: string; written: boolean } | undefined;
@@ -144,23 +154,33 @@ export class SearchService {
     });
   }
 
-  // OCR reads the upload from a temporary file, before the queue stores and indexes it
+  // OCR reads the upload from a temporary file, before the queue stores and indexes it; any failure leaves it to the pipeline
   private async readUpload(
     id: string,
     file: Upload,
     type: FileType,
   ): Promise<OcrRead | undefined> {
-    const dir = await mkdtemp(join(tmpdir(), 'scriniarius-ocr-'));
+    let dir: string | undefined;
     try {
+      dir = await mkdtemp(join(tmpdir(), 'scriniarius-ocr-'));
       const path = join(dir, 'upload');
       await writeFile(path, file.buffer);
-      // A failed reading leaves the file to the pipeline
-      return await this.ocr.read(path, type).catch((error: Error) => {
-        this.logger.warn(`OCR could not read ${id}: ${error.message}`);
-        return undefined;
-      });
+      return await this.ocr.read(path, type);
+    } catch (error) {
+      this.logger.warn(
+        `OCR could not read ${id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return undefined;
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      if (dir) {
+        await rm(dir, { recursive: true, force: true }).catch(
+          (error: Error) => {
+            this.logger.warn(
+              `Could not remove the OCR temporary files of ${id}: ${error.message}`,
+            );
+          },
+        );
+      }
     }
   }
 
