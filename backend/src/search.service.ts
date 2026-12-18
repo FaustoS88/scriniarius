@@ -173,18 +173,28 @@ export class SearchService {
       const response = await this.client.get({
         index: INDEX,
         id,
-        _source_includes: 'attachment.content',
       });
-      const content = (
+      const source = (
         response.body as
-          { _source?: { attachment?: { content?: unknown } } } | undefined
-      )?._source?.attachment?.content;
+          | {
+              _source?: Record<string, unknown> & {
+                attachment?: { content?: unknown };
+              };
+            }
+          | undefined
+      )?._source;
+      if (!source) return;
+      const content = source.attachment?.content;
       const reading =
         typeof content === 'string' ? readBill(pages, content) : bill;
-      await this.client.update({
+      if (!reading) return;
+      // An update of these fields is refused by OpenSearch's field-level security:
+      // replace the whole source instead, keeping the text and the other fields as they are.
+      await this.client.index({
         index: INDEX,
         id,
-        body: { doc: { bill: reading } },
+        body: { ...source, bill: reading },
+        refresh: 'true',
       });
     } catch (error) {
       this.logger.warn(

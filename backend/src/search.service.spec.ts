@@ -229,9 +229,13 @@ IVA (21%) 21,00 €`,
   it("keeps a text PDF's bill values after Tika has read the text, with their pages and checks", async () => {
     ocr.pages.mockResolvedValue(billPages);
     client.get.mockResolvedValue({
-      body: { _source: { attachment: { content: billPages.join('\n') } } },
+      body: {
+        _source: {
+          title: 'bill.pdf',
+          attachment: { content: billPages.join('\n') },
+        },
+      },
     });
-    client.update.mockResolvedValue({ body: {} });
 
     await service.index({ id: 'bill' }, upload('%PDF-', 'bill.pdf'));
 
@@ -239,24 +243,25 @@ IVA (21%) 21,00 €`,
     expect(client.get).toHaveBeenCalledWith({
       index: 'documents',
       id: 'bill',
-      _source_includes: 'attachment.content',
     });
-    const [[call]] = client.update.mock.calls as [
+    expect(client.update).not.toHaveBeenCalled();
+    const [[call]] = client.index.mock.calls.slice(1) as [
       [
         {
           index: string;
           id: string;
+          refresh: string;
           body: {
-            doc: {
-              bill: {
-                fields: {
-                  name: string;
-                  value: string;
-                  page: number;
-                  confirmed: boolean;
-                }[];
-                checks: { name: string; ok: boolean }[];
-              };
+            title: string;
+            attachment: { content: string };
+            bill: {
+              fields: {
+                name: string;
+                value: string;
+                page: number;
+                confirmed: boolean;
+              }[];
+              checks: { name: string; ok: boolean }[];
             };
           };
         },
@@ -264,14 +269,17 @@ IVA (21%) 21,00 €`,
     ];
     expect(call.index).toBe('documents');
     expect(call.id).toBe('bill');
-    expect(call.body.doc.bill.checks).toEqual([
+    expect(call.refresh).toBe('true');
+    expect(call.body.title).toBe('bill.pdf');
+    expect(call.body.attachment.content).toContain('DETALLE DE LA FACTURA');
+    expect(call.body.bill.checks).toEqual([
       { name: 'total', ok: true },
       { name: 'tax', ok: true },
       { name: 'detail', ok: true },
       { name: 'consumption', ok: true },
     ]);
     expect(
-      call.body.doc.bill.fields.find((field) => field.name === 'issued'),
+      call.body.bill.fields.find((field) => field.name === 'issued'),
     ).toMatchObject({
       name: 'issued',
       value: '2026-09-25',
@@ -279,7 +287,7 @@ IVA (21%) 21,00 €`,
       confirmed: true,
     });
     expect(
-      call.body.doc.bill.fields.find((field) => field.name === 'total'),
+      call.body.bill.fields.find((field) => field.name === 'total'),
     ).toMatchObject({ name: 'total', value: '12100' });
   });
 
@@ -288,27 +296,25 @@ IVA (21%) 21,00 €`,
     client.get.mockResolvedValue({
       body: {
         _source: {
+          title: 'bill.pdf',
           attachment: {
             content: billPages.join('\n').replace('25/09/2026', '25/09/2027'),
           },
         },
       },
     });
-    client.update.mockResolvedValue({ body: {} });
 
     await service.index({ id: 'bill' }, upload('%PDF-', 'bill.pdf'));
 
-    const [[{ body }]] = client.update.mock.calls as [
+    const [[{ body }]] = client.index.mock.calls.slice(1) as [
       [
         {
-          body: {
-            doc: { bill: { fields: { name: string; confirmed: boolean }[] } };
-          };
+          body: { bill: { fields: { name: string; confirmed: boolean }[] } };
         },
       ],
     ];
     expect(
-      body.doc.bill.fields.find((field) => field.name === 'issued')?.confirmed,
+      body.bill.fields.find((field) => field.name === 'issued')?.confirmed,
     ).toBe(false);
   });
 
@@ -317,23 +323,25 @@ IVA (21%) 21,00 €`,
       billPages.map((page) => page.replace('121,00 €', '122,00 €')),
     );
     client.get.mockResolvedValue({
-      body: { _source: { attachment: { content: billPages.join('\n') } } },
+      body: {
+        _source: {
+          title: 'bill.pdf',
+          attachment: { content: billPages.join('\n') },
+        },
+      },
     });
-    client.update.mockResolvedValue({ body: {} });
 
     await service.index({ id: 'bill' }, upload('%PDF-', 'bill.pdf'));
 
-    const [[{ body }]] = client.update.mock.calls as [
+    const [[{ body }]] = client.index.mock.calls.slice(1) as [
       [
         {
-          body: {
-            doc: { bill: { fields: { name: string; confirmed: boolean }[] } };
-          };
+          body: { bill: { fields: { name: string; confirmed: boolean }[] } };
         },
       ],
     ];
     expect(
-      body.doc.bill.fields.find((field) => field.name === 'total')?.confirmed,
+      body.bill.fields.find((field) => field.name === 'total')?.confirmed,
     ).toBe(false);
   });
 
@@ -343,7 +351,7 @@ IVA (21%) 21,00 €`,
     await service.index({ id: 'plain' }, upload('%PDF-'));
 
     expect(client.get).not.toHaveBeenCalled();
-    expect(client.update).not.toHaveBeenCalled();
+    expect(client.index).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the upload when the bill's fields cannot be stored", async () => {
