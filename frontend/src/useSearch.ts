@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { apiFetch, errorMessage } from './api';
+import type { BillReading } from './bill';
 
 // One OpenSearch hit as the backend returns it
 export interface SearchHit {
@@ -12,6 +13,8 @@ export interface SearchHit {
     original?: { name: string; size: number; sha256: string };
     // Set by the API when it made a copy with the text Tesseract read
     view?: { sha256: string };
+    // Values read from a bill, with the arithmetic checks that confirmed them
+    bill?: BillReading;
   };
   highlight?: Record<string, string[]>;
 }

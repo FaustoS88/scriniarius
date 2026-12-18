@@ -52,6 +52,15 @@ describe('OcrService', () => {
     expect(calls().map(([cmd]) => cmd[0])).toEqual(['pdftotext']);
   });
 
+  it('reads the pages with layout for the bill reader', async () => {
+    const { ocr, calls } = fake({ pdftotext: 'page one\fpage two\f' });
+
+    expect(await ocr.pages('files/a')).toEqual(['page one', 'page two']);
+    expect(calls()[0]).toEqual([
+      ['pdftotext', '-layout', '-q', 'files/a', '-'],
+    ]);
+  });
+
   it('reads with Tesseract only the pages without text, and lays their text over them for the viewer', async () => {
     const { ocr, calls } = fake({
       pdftotext: 'the cover\f \n\f',

@@ -253,3 +253,46 @@ header {
 .viewer-container .textLayer .highlight.selected {
   scroll-margin-top: 4rem;
 }
+
+.bill {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid #eee7da;
+}
+
+.bill-heading {
+  margin: 0 0 0.35rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8c2f1b;
+}
+
+.bill-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.45rem 1rem;
+  margin: 0;
+}
+
+.bill-field dt {
+  font-size: 0.72rem;
+  letter-spacing: 0.03em;
+  color: #736c60;
+}
+
+.bill-field dd {
+  margin: 0.08rem 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.bill-field a {
+  color: #8c2f1b;
+  text-underline-offset: 0.18em;
+}
+
+.bill-field .review {
+  margin-left: 0.4rem;
+  font-size: 0.72rem;
+  color: #a3261b;
+}

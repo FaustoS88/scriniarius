@@ -6,6 +6,8 @@ import { searchTerms } from './terms';
 import { PdfUploader } from './components/PdfUploader';
 import { SignIn } from './components/SignIn';
 import ViewerBoundary from './components/ViewerBoundary';
+import { BillFields } from './components/BillFields';
+import type { BillField } from './bill';
 
 // PDF.js and its styles are downloaded only when a result opens
 const Viewer = lazy(() => import('./components/Viewer'));
@@ -48,6 +50,7 @@ interface Viewing {
   original: string;
   terms: string[];
   entireWord: boolean;
+  page?: number;
 }
 
 function App() {
@@ -77,6 +80,29 @@ function App() {
       path: `/documents/${id}/${hasView ? 'view' : 'file'}`,
       original: url,
       ...searchTerms(answeredQuery),
+    });
+  };
+
+  // A bill value opens the viewer on its page, with the value itself highlighted
+  const openBillField = (
+    event: MouseEvent<HTMLAnchorElement>,
+    hit: SearchHit,
+    field: BillField,
+  ) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const url = fileUrl(hit);
+    if (!url) return;
+    const hasView = Boolean(hit._source.view);
+    if (!hasView && !isPdf(hit)) return;
+    event.preventDefault();
+    const id = encodeURIComponent(hit._id);
+    setViewing({
+      title: hit._source.title ?? 'Untitled',
+      path: `/documents/${id}/${hasView ? 'view' : 'file'}`,
+      original: url,
+      terms: [field.raw],
+      entireWord: false,
+      page: field.page,
     });
   };
 
@@ -165,6 +191,11 @@ function App() {
                       <Snippet text={snippet} />
                     </p>
                   )}
+                  <BillFields
+                    bill={hit._source.bill}
+                    url={url}
+                    onOpen={(event, field) => openBillField(event, hit, field)}
+                  />
                 </li>
               );
             })}
@@ -181,6 +212,7 @@ function App() {
               original={viewing.original}
               terms={viewing.terms}
               entireWord={viewing.entireWord}
+              initialPage={viewing.page}
               onClose={closeViewer}
               onSignedOut={onSignedOut}
             />

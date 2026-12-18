@@ -36,6 +36,7 @@ Then open http://localhost:5173 and sign in with `SCRINIARIUS_PASSWORD`, which t
 | To find a PDF by a word in it | Search as you type over the text of every file, with an excerpt around the match and the words marked |
 | To find a scan or a photo | OCR with Tesseract reads scanned pages and JPEG or PNG photos on your machine, so their words are found too |
 | To open a result at its match | The document opens at the first page that has a word of the search, with every match highlighted and buttons for the next and previous; scans and photos too |
+| To know which bill numbers you can trust | The invoice number, dates, period, subtotal, VAT, total and consumption of a text PDF bill are kept only when both text readers see them or the bill's sums close; the rest is marked to review. A confirmed value opens its page, highlighted. |
 | To read the original | A link in the viewer opens the file you uploaded |
 | To delete without waiting for OCR | Deleting a document or dropping the index does not wait for OCR on a different upload still being read |
 | To keep it private | One password in front of every document, on your own machine |
@@ -59,11 +60,25 @@ flowchart LR
 - **OCR reads what has no text.** The API reads each PDF page with `pdftotext`. Pages without text, and photos, go to Tesseract OCR in the API's container, and the API indexes the text of every page, or of the photo, where the pipeline would have put it.
 - **OCR writes the text layer the viewer reads.** For a scanned PDF, Tesseract writes a text-only page for each page it reads, and qpdf lays it over that page of the original. A photo becomes a one-page PDF with its text over it. The API keeps the copy beside the file, serves it at `GET /documents/:id/view` and deletes it with the document. A PDF whose pages all have text opens as it was uploaded.
 - **The viewer finds the page in the browser.** PDF.js and its styles load only when a document opens. It searches the words from the search box, opens the first page that holds one, and highlights every match; the buttons step through them and a count says which one is shown. A quoted phrase stays whole and a word after `-` is left out.
+- **A bill's numbers come back with their proof.** For a PDF with a text layer, the API reads the invoice number, dates, period, subtotal, VAT rate, VAT, total and consumption from the `pdftotext` pages. A value is confirmed only when Tika's text has the same printed value or the bill's arithmetic closes; otherwise the result marks it to review. The reader stores the page and the text to highlight, and a click opens it in the viewer. Scans and photos are not covered yet.
 - **The API never holds admin rights.** It talks to OpenSearch with an API key that can read, write and manage the `documents` index and make only the two cluster calls it needs. The setup script creates it and writes it to `.env` without printing it, and `./scripts/start.sh` replaces it when run in its last week or later.
 - **Sign-in is simple and strict.** One password, checked against its argon2id hash; an `HttpOnly`, `SameSite=Strict` cookie signed with a key the API makes when it starts; and an address that gets the password wrong five times in a minute is locked out for the next one.
 - **An uploaded file cannot turn into a web page.** Only a PDF opens in the browser, anything else downloads, and every file goes out with `nosniff`. Each is stored under a hash, so no id reaches outside the files directory.
 - **A string stays a string.** An index template turns off date detection, so a file named like a date does not break the next upload.
 - **CI starts the real stack.** Next to unit tests with a fake OpenSearch, the smoke job starts the stack with the command above, finds a PDF, a scan and a photo by their words, restarts the stack and checks the files, and one required check sums up every job.
+
+
+The bill confirmation bench runs without OpenSearch:
+
+```bash
+cd backend && bun run bench:bills
+```
+
+| Case | Fields | Confirmed | Flagged for review | Confirmed but wrong |
+|---|---:|---:|---:|---:|
+| both texts agree | 10 | 10 | 0 | 0 |
+| one reader changes one value | 100 | 90 | 10 | 0 |
+| the other reader changes one value | 100 | 95 | 5 | 0 |
 
 ## Documentation
 

@@ -25,6 +25,7 @@ export interface ViewerProps {
   original: string;
   terms: string[];
   entireWord: boolean;
+  initialPage?: number;
   onClose: () => void;
   onSignedOut: () => void;
 }
@@ -35,6 +36,7 @@ export default function Viewer({
   original,
   terms,
   entireWord,
+  initialPage,
   onClose,
   onSignedOut,
 }: ViewerProps) {
@@ -136,6 +138,7 @@ export default function Viewer({
         eventBus.on('pagesinit', () => {
           if (cancelled) return;
           viewer!.currentScaleValue = 'page-width';
+          if (initialPage) viewer!.currentPageNumber = initialPage;
           setStatus('ready');
           eventBus.dispatch('find', {
             type: '',
@@ -220,7 +223,7 @@ export default function Viewer({
         .catch(() => {})
         .finally(() => pdfWorker?.terminate());
     };
-  }, [path, terms, entireWord, onSignedOut]);
+  }, [path, terms, entireWord, initialPage, onSignedOut]);
 
   const noMatches =
     findState === FindState.NOT_FOUND ||

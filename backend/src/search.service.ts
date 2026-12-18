@@ -12,6 +12,7 @@ import {
   type FileType,
   type OcrRead,
 } from './ocr.service';
+import { readBill } from './bill';
 
 const INDEX = 'documents';
 // As much text as the attachments pipeline extracts from a file
@@ -148,10 +149,58 @@ export class SearchService {
           if (view?.written) await this.files.removeOne(id, view.hash);
           throw error;
         }
+        // Tika has now extracted the text; compare it with the pages pdftotext read and keep the bill values
+        if (
+          file &&
+          type === 'application/pdf' &&
+          read === undefined &&
+          stored
+        ) {
+          await this.rememberBill(id, this.files.path(id, stored.hash));
+        }
         await this.files.remove(id, stored?.hash, view?.hash);
         return { indexed: id };
       });
     });
+  }
+
+  // The arithmetic can confirm a value on its own; the second reader, when it is there, confirms the rest.
+  private async rememberBill(id: string, path: string): Promise<void> {
+    try {
+      const pages = await this.ocr.pages(path);
+      const bill = readBill(pages);
+      if (!bill) return;
+      const response = await this.client.get({
+        index: INDEX,
+        id,
+      });
+      const source = (
+        response.body as
+          | {
+              _source?: Record<string, unknown> & {
+                attachment?: { content?: unknown };
+              };
+            }
+          | undefined
+      )?._source;
+      if (!source) return;
+      const content = source.attachment?.content;
+      const reading =
+        typeof content === 'string' ? readBill(pages, content) : bill;
+      if (!reading) return;
+      // An update of these fields is refused by OpenSearch's field-level security:
+      // replace the whole source instead, keeping the text and the other fields as they are.
+      await this.client.index({
+        index: INDEX,
+        id,
+        body: { ...source, bill: reading },
+        refresh: 'true',
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Could not confirm the bill fields of ${id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   // OCR reads the upload from a temporary file, before the queue stores and indexes it; any failure leaves it to the pipeline
