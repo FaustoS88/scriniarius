@@ -1,9 +1,14 @@
-import { useCallback, useState } from 'react';
+import { Suspense, lazy, useCallback, useState, type MouseEvent } from 'react';
 import './App.css';
 import { API_URL, apiFetch, errorMessage } from './api';
 import { useSearch, type SearchHit } from './useSearch';
+import { searchTerms } from './terms';
 import { PdfUploader } from './components/PdfUploader';
 import { SignIn } from './components/SignIn';
+import ViewerBoundary from './components/ViewerBoundary';
+
+// PDF.js and its styles are downloaded only when a result opens
+const Viewer = lazy(() => import('./components/Viewer'));
 
 // Renders OpenSearch's <em> highlight tags as <mark> and everything else as plain text, never as HTML
 function Snippet({ text }: { text: string }) {
@@ -33,15 +38,47 @@ function fileUrl(hit: SearchHit): string | undefined {
   return `${API_URL}/documents/${encodeURIComponent(hit._id)}/file`;
 }
 
+function isPdf(hit: SearchHit): boolean {
+  return hit._source.attachment?.content_type?.split(';')[0] === 'application/pdf';
+}
+
+interface Viewing {
+  title: string;
+  path: string;
+  original: string;
+  terms: string[];
+  entireWord: boolean;
+}
+
 function App() {
   // A ?q= in the URL opens the page on that search
   const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '');
   // Set when the API answers 401 or after signing out; each sign-in bumps the session, so the search runs again
   const [signedOut, setSignedOut] = useState(false);
   const [session, setSession] = useState(0);
-  const onSignedOut = useCallback(() => setSignedOut(true), []);
-  const { results, error, loading } = useSearch(query, session, onSignedOut);
+  const [viewing, setViewing] = useState<Viewing | null>(null);
+  const onSignedOut = useCallback(() => {
+    setSignedOut(true);
+    setViewing(null);
+  }, []);
+  const closeViewer = useCallback(() => setViewing(null), []);
+  const { results, error, loading, answeredQuery } = useSearch(query, session, onSignedOut);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+
+  // A plain click opens the viewer; a modifier or a middle click still opens the file in a new tab
+  const openViewer = (event: MouseEvent<HTMLAnchorElement>, hit: SearchHit, url: string) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const hasView = Boolean(hit._source.view);
+    if (!hasView && !isPdf(hit)) return;
+    event.preventDefault();
+    const id = encodeURIComponent(hit._id);
+    setViewing({
+      title: hit._source.title ?? 'Untitled',
+      path: `/documents/${id}/${hasView ? 'view' : 'file'}`,
+      original: url,
+      ...searchTerms(answeredQuery),
+    });
+  };
 
   const signIn = () => {
     setSignedOut(false);
@@ -54,7 +91,7 @@ function App() {
       const res = await apiFetch('/auth/logout', { method: 'POST' });
       if (!res.ok) throw new Error(await errorMessage(res));
       setSignOutError(null);
-      setSignedOut(true);
+      onSignedOut();
     } catch (err: unknown) {
       setSignOutError(`Sign out failed: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -110,7 +147,12 @@ function App() {
                 <li key={hit._id} className="result">
                   <div className="result-head">
                     {url ? (
-                      <a className="title" href={url} target="_blank">
+                      <a
+                        className="title"
+                        href={url}
+                        target="_blank"
+                        onClick={e => openViewer(e, hit, url)}
+                      >
                         {title}
                       </a>
                     ) : (
@@ -128,6 +170,22 @@ function App() {
             })}
           </ul>
         </>
+      )}
+
+      {viewing && (
+        <ViewerBoundary onClose={closeViewer} original={viewing.original}>
+          <Suspense fallback={<p className="viewer-message">Opening…</p>}>
+            <Viewer
+              title={viewing.title}
+              path={viewing.path}
+              original={viewing.original}
+              terms={viewing.terms}
+              entireWord={viewing.entireWord}
+              onClose={closeViewer}
+              onSignedOut={onSignedOut}
+            />
+          </Suspense>
+        </ViewerBoundary>
       )}
     </main>
   );

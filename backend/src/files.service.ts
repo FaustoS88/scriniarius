@@ -41,13 +41,13 @@ export class FilesService {
     return rm(this.path(id, hash), { force: true });
   }
 
-  // Every file of an id but the one with the hash `keep`
-  async remove(id: string, keep?: string): Promise<void> {
+  // Every file of an id but the ones with the hashes `keep`
+  async remove(id: string, ...keep: (string | undefined)[]): Promise<void> {
     const prefix = `${sha256(id)}-`;
     const names = await this.names();
     await this.removeAll(
       names.filter(
-        (n) => n.startsWith(prefix) && n.slice(prefix.length) !== keep,
+        (n) => n.startsWith(prefix) && !keep.includes(n.slice(prefix.length)),
       ),
     );
   }

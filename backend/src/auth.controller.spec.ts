@@ -25,6 +25,7 @@ describe('AuthController and AuthGuard', () => {
     index: mock(),
     deleteIndex: mock(),
     original: mock(),
+    view: mock(),
     deleteDocument: mock(),
   };
   let app: INestApplication<App>;
@@ -38,6 +39,7 @@ describe('AuthController and AuthGuard', () => {
       [http().post('/search/index').send({ title: 'harbour' }), 201],
       [http().delete('/search/index'), 200],
       [http().get('/documents/harbour/file'), 404],
+      [http().get('/documents/harbour/view'), 404],
       [http().delete('/documents/harbour'), 200],
     ] as const;
 
@@ -69,6 +71,7 @@ describe('AuthController and AuthGuard', () => {
     service.index.mockResolvedValue({ indexed: 'harbour' });
     service.deleteIndex.mockResolvedValue({ acknowledged: true });
     service.original.mockRejectedValue(new NotFoundException());
+    service.view.mockRejectedValue(new NotFoundException());
     service.deleteDocument.mockResolvedValue({ deleted: 'harbour' });
   });
 

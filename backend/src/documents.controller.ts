@@ -56,6 +56,25 @@ export class DocumentsController {
     });
   }
 
+  // The copy the page shows in the viewer: the uploaded PDF, or one carrying the text Tesseract read
+  @Get(':id/view')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @ApiOkResponse({ description: 'The document as a PDF for the viewer' })
+  @ApiNotFoundResponse({
+    description: 'No such document, or one without a copy for the viewer',
+  })
+  @ApiTooManyRequestsResponse({ description: 'OpenSearch is busy, try again' })
+  @ApiInternalServerErrorResponse({ description: 'OpenSearch failed' })
+  async view(@Param('id') id: string): Promise<StreamableFile> {
+    const { path } = await this.searchService.view(id);
+    const file = Bun.file(path);
+    return new StreamableFile(createReadStream(path), {
+      type: 'application/pdf',
+      disposition: 'inline',
+      length: file.size,
+    });
+  }
+
   @Delete(':id')
   @ApiOkResponse({
     description: 'The document and its file are gone',

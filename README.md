@@ -35,7 +35,8 @@ Then open http://localhost:5173 and sign in with `SCRINIARIUS_PASSWORD`, which t
 |---|---|
 | To find a PDF by a word in it | Search as you type over the text of every file, with an excerpt around the match and the words marked |
 | To find a scan or a photo | OCR with Tesseract reads scanned pages and JPEG or PNG photos on your machine, so their words are found too |
-| To read the original | Each result with a file links to the file you uploaded |
+| To open a result at its match | The document opens at the first page that has a word of the search, with every match highlighted and buttons for the next and previous; scans and photos too |
+| To read the original | A link in the viewer opens the file you uploaded |
 | To keep it private | One password in front of every document, on your own machine |
 | To start without reading a manual | One command that writes the passwords, builds the images and starts the stack |
 | An archive that lasts | Documents and files that survive restarts and rebuilds, in Docker volumes |
@@ -43,7 +44,7 @@ Then open http://localhost:5173 and sign in with `SCRINIARIUS_PASSWORD`, which t
 
 ## Under the hood
 
-A NestJS API, run by bun, sends each file through an OpenSearch ingest pipeline that extracts the text, or through Tesseract where there is no text to extract, and a React page searches it as you type.
+A NestJS API, run by bun, sends each file through an OpenSearch ingest pipeline that extracts the text, or through Tesseract where there is no text to extract, and a React page searches it as you type. A result opens the document in PDF.js at the first page with a word of the search.
 
 ```mermaid
 flowchart LR
@@ -55,6 +56,8 @@ flowchart LR
 
 - **The pipeline does the reading.** For a PDF with text on every page, OpenSearch's attachment processor extracts the text with Apache Tika, then the pipeline drops the file's base64, so the index holds text and search hits stay light.
 - **OCR reads what has no text.** The API reads each PDF page with `pdftotext`. Pages without text, and photos, go to Tesseract OCR in the API's container, and the API indexes the text of every page, or of the photo, where the pipeline would have put it.
+- **OCR writes the text layer the viewer reads.** For a scanned PDF, Tesseract writes a text-only page for each page it reads, and qpdf lays it over that page of the original. A photo becomes a one-page PDF with its text over it. The API keeps the copy beside the file, serves it at `GET /documents/:id/view` and deletes it with the document. A PDF whose pages all have text opens as it was uploaded.
+- **The viewer finds the page in the browser.** PDF.js and its styles load only when a document opens. It searches the words from the search box, opens the first page that holds one, and highlights every match; the buttons step through them and a count says which one is shown. A quoted phrase stays whole and a word after `-` is left out.
 - **The API never holds admin rights.** It talks to OpenSearch with an API key that can read, write and manage the `documents` index and make only the two cluster calls it needs. The setup script creates it and writes it to `.env` without printing it, and `./scripts/start.sh` replaces it when run in its last week or later.
 - **Sign-in is simple and strict.** One password, checked against its argon2id hash; an `HttpOnly`, `SameSite=Strict` cookie signed with a key the API makes when it starts; and an address that gets the password wrong five times in a minute is locked out for the next one.
 - **An uploaded file cannot turn into a web page.** Only a PDF opens in the browser, anything else downloads, and every file goes out with `nosniff`. Each is stored under a hash, so no id reaches outside the files directory.

@@ -10,6 +10,8 @@ export interface SearchHit {
     attachment?: { content?: string; content_type?: string };
     // Set by the API when the document came with a file
     original?: { name: string; size: number; sha256: string };
+    // Set by the API when it made a copy with the text Tesseract read
+    view?: { sha256: string };
   };
   highlight?: Record<string, string[]>;
 }
@@ -21,6 +23,8 @@ export function useSearch(query: string, session: number, onSignedOut: () => voi
   const [error, setError] = useState<string | null>(null);
   // The session and query that results and error answer, so after signing in the same query says loading until it is answered again
   const [searched, setSearched] = useState('');
+  // The query the displayed results answer, which stays the old one while a new query is waiting
+  const [answeredQuery, setAnsweredQuery] = useState('');
   const asked = `${session} ${query}`;
 
   // An emptied query drops the last answer while rendering, as React advises, instead of in the effect
@@ -28,6 +32,7 @@ export function useSearch(query: string, session: number, onSignedOut: () => voi
     setResults([]);
     setError(null);
     setSearched('');
+    setAnsweredQuery('');
   }
 
   useEffect(() => {
@@ -56,7 +61,10 @@ export function useSearch(query: string, session: number, onSignedOut: () => voi
           setError(err instanceof Error ? err.message : String(err));
         })
         .finally(() => {
-          if (!controller.signal.aborted) setSearched(asked);
+          if (!controller.signal.aborted) {
+            setSearched(asked);
+            setAnsweredQuery(query);
+          }
         });
     }, delay);
 
@@ -68,5 +76,5 @@ export function useSearch(query: string, session: number, onSignedOut: () => voi
 
   // Worked out while rendering, not set in the effect, so the render that brings a new query already says loading
   const loading = query !== '' && asked !== searched;
-  return { results, error, loading };
+  return { results, error, loading, answeredQuery };
 }

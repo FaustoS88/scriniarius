@@ -71,12 +71,13 @@ export class SearchService {
     return this.inTurn(async () => {
       const id = doc.id ?? randomUUID();
       let stored: { hash: string; written: boolean } | undefined;
+      let view: { hash: string; written: boolean } | undefined;
       let body: object = doc;
       if (file) {
         stored = await this.files.store(id, file.buffer);
         const type = fileType(file.buffer);
         // A failed reading leaves the file to the pipeline
-        const text =
+        const read =
           type &&
           (await this.ocr
             .read(this.files.path(id, stored.hash), type)
@@ -84,16 +85,24 @@ export class SearchService {
               this.logger.warn(`OCR could not read ${id}: ${error.message}`);
               return undefined;
             }));
+        try {
+          if (read?.view) view = await this.files.store(id, read.view);
+        } catch (error) {
+          this.logger.warn(
+            `Could not store the viewer copy of ${id}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
         body = {
           ...doc,
-          ...(text === undefined
+          ...(read === undefined
             ? { data: file.buffer.toString('base64') }
             : {
                 attachment: {
-                  content: text.slice(0, MAX_TEXT),
+                  content: read.text.slice(0, MAX_TEXT),
                   content_type: type,
                 },
               }),
+          ...(view ? { view: { sha256: view.hash } } : {}),
           original: {
             name: file.originalname,
             size: file.buffer.length,
@@ -112,28 +121,49 @@ export class SearchService {
       } catch (error) {
         // A file that was already there may be the one the current document points at
         if (stored?.written) await this.files.removeOne(id, stored.hash);
+        if (view?.written) await this.files.removeOne(id, view.hash);
         throw error;
       }
-      await this.files.remove(id, stored?.hash);
+      await this.files.remove(id, stored?.hash, view?.hash);
       return { indexed: id };
     });
   }
 
   // Where a document's file is, and its original name; 404 when there is no such document or it has no file
   async original(id: string): Promise<{ name: string; path: string }> {
+    const { name, path } = await this.located(id, 'original');
+    if (!name) throw new NotFoundException();
+    return { name, path };
+  }
+
+  // Where a document's copy for the viewer is; 404 when the document has no copy
+  async view(id: string): Promise<{ path: string }> {
+    const { path } = await this.located(id, 'view');
+    return { path };
+  }
+
+  // The file the document names in `original` or `view`; 404 when it has none, or the hash is not a SHA-256
+  private async located(
+    id: string,
+    field: 'original' | 'view',
+  ): Promise<{ name?: string; sha256: string; path: string }> {
     const { body } = await this.client.get(
-      { index: INDEX, id, _source_includes: 'original' },
+      { index: INDEX, id, _source_includes: field },
       { ignore: [404] },
     );
     const source = body._source as
-      { original?: { name: string; sha256: string } } | undefined;
-    const original = source?.original;
+      | {
+          original?: { name: string; sha256: string };
+          view?: { sha256: string };
+        }
+      | undefined;
+    const file = source?.[field];
     // The hash comes from the index: only a SHA-256 names a file
-    if (!original || !/^[0-9a-f]{64}$/.test(original.sha256))
+    if (!file || !/^[0-9a-f]{64}$/.test(file.sha256))
       throw new NotFoundException();
-    const path = this.files.path(id, original.sha256);
+    const path = this.files.path(id, file.sha256);
     if (!(await Bun.file(path).exists())) throw new NotFoundException();
-    return { name: original.name, path };
+    return { ...file, path };
   }
 
   // The document, then its files; 404 when there was no such document, after deleting any file left of it

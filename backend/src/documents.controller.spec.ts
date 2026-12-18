@@ -31,7 +31,7 @@ function bytes(
 
 // The real module over HTTP, with the service faked and files in a temporary folder
 describe('DocumentsController', () => {
-  const service = { original: mock(), deleteDocument: mock() };
+  const service = { original: mock(), view: mock(), deleteDocument: mock() };
   const dir = mkdtempSync(join(tmpdir(), 'scriniarius-served-'));
   let app: INestApplication<App>;
 
@@ -63,6 +63,12 @@ describe('DocumentsController', () => {
     const path = join(dir, 'stored');
     writeFileSync(path, content);
     service.original.mockResolvedValue({ name, path });
+  }
+
+  function serveView(content: string) {
+    const path = join(dir, 'viewed');
+    writeFileSync(path, content);
+    service.view.mockResolvedValue({ path });
   }
 
   it('serves a PDF inline as application/pdf, under its original name, with nosniff', async () => {
@@ -119,6 +125,39 @@ describe('DocumentsController', () => {
 
     await signedIn().get('/documents/note-1/file').expect(404);
     expect(service.original).toHaveBeenCalledWith('note-1');
+  });
+
+  it('serves the copy for the viewer as a PDF inline, with nosniff', async () => {
+    const content = '%PDF-1.4 the text over the scan';
+    serveView(content);
+
+    const res = await signedIn()
+      .get('/documents/scan/view')
+      .buffer(true)
+      .parse(bytes)
+      .expect(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['content-disposition']).toBe('inline');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['content-length']).toBe(
+      String(Buffer.byteLength(content)),
+    );
+    expect((res.body as Buffer).toString()).toBe(content);
+    expect(service.view).toHaveBeenCalledWith('scan');
+  });
+
+  it('answers 404 when the document has no copy for the viewer', async () => {
+    service.view.mockRejectedValue(new NotFoundException());
+
+    await signedIn().get('/documents/note-1/view').expect(404);
+    expect(service.view).toHaveBeenCalledWith('note-1');
+  });
+
+  it('passes an id holding / sent as %2F to the viewer route whole', async () => {
+    serveView('%PDF-1.4');
+
+    await signedIn().get('/documents/a%2F..%2Fb/view').expect(200);
+    expect(service.view).toHaveBeenCalledWith('a/../b');
   });
 
   it('deletes one document and answers with its id', async () => {
