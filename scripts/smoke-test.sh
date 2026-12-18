@@ -6,11 +6,11 @@ cd "$(dirname "$0")"
 api=${API_URL:-http://localhost:3000}
 . ./sign-in.sh
 id="smoke-$(date +%s)-$$"
-text_id= twin_id= long_url= scan_id="scan-$(date +%s)-$$" photo_id="photo-$(date +%s)-$$"
+text_id= twin_id= long_url= scan_id="scan-$(date +%s)-$$" photo_id="photo-$(date +%s)-$$" bill_id="bill-$(date +%s)-$$"
 
 # Deletes this run's documents at exit, so repeated runs do not pile up matches
 cleanup() {
-  for d in "$id" "$text_id" "$twin_id" "$long_url" "$scan_id" "$photo_id"; do
+  for d in "$id" "$text_id" "$twin_id" "$long_url" "$scan_id" "$photo_id" "$bill_id"; do
     [ -n "$d" ] || continue
     curl -s -o /dev/null -X DELETE "$api/documents/$d"
   done
@@ -18,6 +18,11 @@ cleanup() {
 trap cleanup EXIT
 
 curl -sSf "$api/search/index" -F "id=$id" -F title=sample.pdf -F file=@fixtures/sample.pdf >/dev/null
+# A synthetic bill with a text layer: the review must use the values both readers confirmed and point back to its page
+curl -sSf -o /dev/null "$api/search/index" -F "id=$bill_id" -F title=bill.pdf -F file=@fixtures/bill.pdf
+review=$(curl -sSf "$api/bill-review")
+case $review in *"\"id\":\"due-$bill_id\""*) ;; *) echo "smoke test failed: the bill review did not find the bill's confirmed due date" >&2; exit 1 ;; esac
+case $review in *"\"documentId\":\"$bill_id\""*) ;; *) echo "smoke test failed: the bill review does not point at the uploaded bill" >&2; exit 1 ;; esac
 # Two notes sent without an id: the API makes one for each and answers with it
 note() {
   curl -sSf -X POST "$api/search/index" -H 'Content-Type: application/json' \

@@ -30,6 +30,10 @@ const LABELS: Record<string, string> = {
   taxRate: 'VAT rate',
   total: 'Total',
   consumption: 'Consumption',
+  supplier: 'Supplier',
+  energyPriceP1: 'P1 energy price',
+  energyPriceP2: 'P2 energy price',
+  energyPriceP3: 'P3 energy price',
 };
 
 const MONEY = new Set(['subtotal', 'tax', 'total']);
@@ -42,5 +46,6 @@ export function billText(field: BillField): string {
   if (MONEY.has(field.name)) return `${field.raw} €`;
   if (field.name === 'taxRate') return `${field.raw}%`;
   if (field.name === 'consumption') return `${field.raw} kWh`;
+  if (field.name.startsWith('energyPrice')) return `${field.raw} €/kWh`;
   return field.raw;
 }

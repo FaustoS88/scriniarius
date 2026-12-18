@@ -296,3 +296,60 @@ header {
   font-size: 0.72rem;
   color: #a3261b;
 }
+
+.bill-review {
+  margin: 0 0 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid #e4ddd0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.bill-review h2 {
+  margin: 0 0 0.75rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.35rem;
+  color: #8c2f1b;
+}
+
+.bill-review-group + .bill-review-group {
+  margin-top: 1rem;
+}
+
+.bill-review-group h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #736c60;
+}
+
+.bill-review-group ul {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bill-review-group li {
+  padding-left: 0.85rem;
+  border-left: 3px solid #e4ddd0;
+}
+
+.bill-review-group p {
+  margin: 0;
+}
+
+.bill-review-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.85rem;
+  margin-top: 0.25rem;
+  font-size: 0.82rem;
+}
+
+.bill-review-evidence a {
+  color: #8c2f1b;
+  text-underline-offset: 0.18em;
+}

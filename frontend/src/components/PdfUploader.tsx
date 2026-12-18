@@ -2,7 +2,13 @@ import { useState, type ChangeEvent } from 'react';
 import { apiFetch, errorMessage } from '../api';
 
 // A 401 calls `onSignedOut`, and the page asks for the password
-export function PdfUploader({ onSignedOut }: { onSignedOut: () => void }) {
+export function PdfUploader({
+  onSignedOut,
+  onIndexed,
+}: {
+  onSignedOut: () => void;
+  onIndexed?: () => void;
+}) {
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -39,6 +45,7 @@ export function PdfUploader({ onSignedOut }: { onSignedOut: () => void }) {
       }
       const body = await resp.json();
       setMessage(`Indexed with ID ${body.indexed}`);
+      onIndexed?.();
     } catch (err: unknown) {
       setMessage(`Error: ${err instanceof Error ? err.message : String(err)}`);
     } finally {

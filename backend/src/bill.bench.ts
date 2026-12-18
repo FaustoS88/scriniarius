@@ -3,7 +3,8 @@
 import { fieldValue, readBill, type BillFieldName } from './bill';
 
 export const pages = [
-  `DATOS DE LA FACTURA DE ELECTRICIDAD
+  `NOBE SOLUCIONES Y ENERGIA, S.L.U.
+DATOS DE LA FACTURA DE ELECTRICIDAD
 IMPORTE FACTURA: 121,00 €
 Nº Factura: 260000001
 Fecha emisión factura: 25/09/2026
@@ -15,6 +16,7 @@ Cargo de prueba: P1 100,000 kWh 0,450000 €/kWh 45,00 €
 Otro cargo: P2 100,000 kWh 0,450000 €/kWh 45,00 €
 Término de Energía Activa: P1 60,000 kWh 0,100000 €/kWh 6,00 €
 Término de Energía Activa: P2 40,000 kWh 0,100000 €/kWh 4,00 €
+Término de Energía Activa: P3 0,000 kWh 0,150000 €/kWh 0,00 €
 Base imponible 100,00 €
 IVA (21%) 21,00 €`,
 ];
@@ -30,6 +32,10 @@ export const truth: Record<BillFieldName, string> = {
   taxRate: '21',
   total: '12100',
   consumption: '100',
+  supplier: 'NOBE',
+  energyPriceP1: '0.1',
+  energyPriceP2: '0.1',
+  energyPriceP3: '0.15',
 };
 
 const mutations: [BillFieldName, string, string][] = [
@@ -51,6 +57,22 @@ const mutations: [BillFieldName, string, string][] = [
   ['taxRate', 'IVA (21%)', 'IVA (25%)'],
   ['total', 'IMPORTE FACTURA: 121,00 €', 'IMPORTE FACTURA: 122,00 €'],
   ['consumption', 'Consumo total: 100,000 kWh', 'Consumo total: 200,000 kWh'],
+  ['supplier', 'NOBE SOLUCIONES Y ENERGIA', 'DIGI Spain Telecom'],
+  [
+    'energyPriceP1',
+    'Término de Energía Activa: P1 60,000 kWh 0,100000 €/kWh',
+    'Término de Energía Activa: P1 60,000 kWh 0,110000 €/kWh',
+  ],
+  [
+    'energyPriceP2',
+    'Término de Energía Activa: P2 40,000 kWh 0,100000 €/kWh',
+    'Término de Energía Activa: P2 40,000 kWh 0,110000 €/kWh',
+  ],
+  [
+    'energyPriceP3',
+    'Término de Energía Activa: P3 0,000 kWh 0,150000 €/kWh',
+    'Término de Energía Activa: P3 0,000 kWh 0,160000 €/kWh',
+  ],
 ];
 
 function count() {

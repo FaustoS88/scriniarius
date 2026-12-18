@@ -7,7 +7,9 @@ import { PdfUploader } from './components/PdfUploader';
 import { SignIn } from './components/SignIn';
 import ViewerBoundary from './components/ViewerBoundary';
 import { BillFields } from './components/BillFields';
+import { BillReviewPanel } from './components/BillReviewPanel';
 import type { BillField } from './bill';
+import type { BillReviewEvidence } from './billReview';
 
 // PDF.js and its styles are downloaded only when a result opens
 const Viewer = lazy(() => import('./components/Viewer'));
@@ -60,9 +62,12 @@ function App() {
   const [signedOut, setSignedOut] = useState(false);
   const [session, setSession] = useState(0);
   const [viewing, setViewing] = useState<Viewing | null>(null);
+  const [showBillReview, setShowBillReview] = useState(false);
+  const [billReviewVersion, setBillReviewVersion] = useState(0);
   const onSignedOut = useCallback(() => {
     setSignedOut(true);
     setViewing(null);
+    setShowBillReview(false);
   }, []);
   const closeViewer = useCallback(() => setViewing(null), []);
   const { results, error, loading, answeredQuery } = useSearch(query, session, onSignedOut);
@@ -106,6 +111,24 @@ function App() {
     });
   };
 
+  // The bill review drops onto a page and keeps the value it highlights in the viewer
+  const openBillReviewEvidence = (
+    event: MouseEvent<HTMLAnchorElement>,
+    evidence: BillReviewEvidence,
+  ) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const id = encodeURIComponent(evidence.documentId);
+    setViewing({
+      title: evidence.title,
+      path: `/documents/${id}/file`,
+      original: `${API_URL}/documents/${id}/file`,
+      terms: [evidence.quote],
+      entireWord: false,
+      page: evidence.page,
+    });
+  };
+
   const signIn = () => {
     setSignedOut(false);
     setSignOutError(null);
@@ -144,7 +167,22 @@ function App() {
         <SignIn onSignedIn={signIn} />
       ) : (
         <>
-          <PdfUploader onSignedOut={onSignedOut} />
+          <PdfUploader
+            onSignedOut={onSignedOut}
+            onIndexed={() => {
+              setShowBillReview(true);
+              setBillReviewVersion((version) => version + 1);
+            }}
+          />
+
+          {showBillReview && (
+            <BillReviewPanel
+              session={session}
+              version={billReviewVersion}
+              onSignedOut={onSignedOut}
+              onOpen={openBillReviewEvidence}
+            />
+          )}
 
           <input
             className="search"

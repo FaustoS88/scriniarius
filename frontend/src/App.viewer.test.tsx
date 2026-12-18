@@ -222,3 +222,46 @@ it('closes the viewer when signing out succeeds', async () => {
   expect(await screen.findByLabelText('Password')).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('opens an evidence link from the bill review at its page with the quote', async () => {
+  const report = {
+    todo: [
+      {
+        id: 'due-a',
+        text: 'This bill is due on 30/09/2026.',
+        evidence: [{ documentId: 'a', title: 'a.pdf', page: 2, quote: '30/09/2026' }],
+      },
+    ],
+    changed: [],
+    doesNotAddUp: [],
+  };
+  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (
+    url: string,
+    init?: RequestInit,
+  ) => {
+    if (init?.method === 'POST' && url.endsWith('/search/index')) {
+      return new Response(JSON.stringify({ indexed: 'a' }), { status: 201 });
+    }
+    if (url.endsWith('/bill-review')) {
+      return new Response(JSON.stringify(report), { status: 200 });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  }) as unknown as typeof fetch);
+  const { container } = render(<App />);
+  const file = new File(['%PDF-1.4 bill'], 'bill.pdf', {
+    type: 'application/pdf',
+  });
+
+  fireEvent.change(container.querySelector('input[type=file]')!, {
+    target: { files: [file] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+  fireEvent.click(
+    await screen.findByRole('link', { name: 'a.pdf, page 2: 30/09/2026' }),
+  );
+
+  expect(await screen.findByRole('dialog', { name: 'a.pdf' })).toBeTruthy();
+  expect(shown?.terms).toEqual(['30/09/2026']);
+  expect(shown?.initialPage).toBe(2);
+  expect(shown?.entireWord).toBe(false);
+});

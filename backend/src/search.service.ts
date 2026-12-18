@@ -13,6 +13,7 @@ import {
   type OcrRead,
 } from './ocr.service';
 import { readBill } from './bill';
+import type { BillReviewDocument } from './bill-review';
 
 const INDEX = 'documents';
 // As much text as the attachments pipeline extracts from a file
@@ -62,6 +63,29 @@ export class SearchService {
     return result;
   }
 
+  // Every document's title and bill reading, without its text, for the bill review screen
+  async billDocuments(): Promise<BillReviewDocument[]> {
+    const response = await this.client.search({
+      index: INDEX,
+      ignore_unavailable: true,
+      size: 10_000,
+      body: {
+        query: { match_all: {} },
+        _source: ['title', 'bill'],
+      },
+    });
+    return (
+      response.body.hits.hits as {
+        _id: string;
+        _source?: { title?: string; bill?: BillReviewDocument['bill'] };
+      }[]
+    ).map((hit) => ({
+      id: hit._id,
+      title: hit._source?.title,
+      bill: hit._source?.bill,
+    }));
+  }
+
   // All the words of q in any field, or every document when q is empty
   async search(q: string, from: number, size: number): Promise<any[]> {
     const query = q
@@ -100,11 +124,13 @@ export class SearchService {
     const id = doc.id ?? randomUUID();
     return this.inIdTurn(id, async () => {
       const type = file && fileType(file.buffer);
-      const read =
+      const upload =
         file && type
           ? await this.inOcrTurn(() => this.readUpload(id, file, type))
           : undefined;
-      return this.inTurn(async () => {
+      const read = upload?.read;
+      const pages = upload?.pages;
+      const result = await this.inTurn(async () => {
         let stored: { hash: string; written: boolean } | undefined;
         let view: { hash: string; written: boolean } | undefined;
         let body: object = doc;
@@ -149,25 +175,18 @@ export class SearchService {
           if (view?.written) await this.files.removeOne(id, view.hash);
           throw error;
         }
-        // Tika has now extracted the text; compare it with the pages pdftotext read and keep the bill values
-        if (
-          file &&
-          type === 'application/pdf' &&
-          read === undefined &&
-          stored
-        ) {
-          await this.rememberBill(id, this.files.path(id, stored.hash));
-        }
         await this.files.remove(id, stored?.hash, view?.hash);
         return { indexed: id };
       });
+      // Tika has now extracted the text; compare it with the pages pdftotext read before the write turn
+      if (pages) await this.rememberBill(id, pages);
+      return result;
     });
   }
 
   // The arithmetic can confirm a value on its own; the second reader, when it is there, confirms the rest.
-  private async rememberBill(id: string, path: string): Promise<void> {
+  private async rememberBill(id: string, pages: string[]): Promise<void> {
     try {
-      const pages = await this.ocr.pages(path);
       const bill = readBill(pages);
       if (!bill) return;
       const response = await this.client.get({
@@ -208,18 +227,23 @@ export class SearchService {
     id: string,
     file: Upload,
     type: FileType,
-  ): Promise<OcrRead | undefined> {
+  ): Promise<{ read?: OcrRead; pages?: string[] }> {
     let dir: string | undefined;
     try {
       dir = await mkdtemp(join(tmpdir(), 'scriniarius-ocr-'));
       const path = join(dir, 'upload');
       await writeFile(path, file.buffer);
-      return await this.ocr.read(path, type);
+      const read = await this.ocr.read(path, type);
+      const pages =
+        type === 'application/pdf' && read === undefined
+          ? await this.ocr.pages(path)
+          : undefined;
+      return { read, pages };
     } catch (error) {
       this.logger.warn(
         `OCR could not read ${id}: ${error instanceof Error ? error.message : String(error)}`,
       );
-      return undefined;
+      return {};
     } finally {
       if (dir) {
         await rm(dir, { recursive: true, force: true }).catch(
