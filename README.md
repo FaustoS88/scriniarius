@@ -37,6 +37,7 @@ Then open http://localhost:5173 and sign in with `SCRINIARIUS_PASSWORD`, which t
 | To find a scan or a photo | OCR with Tesseract reads scanned pages and JPEG or PNG photos on your machine, so their words are found too |
 | To open a result at its match | The document opens at the first page that has a word of the search, with every match highlighted and buttons for the next and previous; scans and photos too |
 | To read the original | A link in the viewer opens the file you uploaded |
+| To delete without waiting for OCR | Deleting a document or dropping the index does not wait for OCR on a different upload still being read |
 | To keep it private | One password in front of every document, on your own machine |
 | To start without reading a manual | One command that writes the passwords, builds the images and starts the stack |
 | An archive that lasts | Documents and files that survive restarts and rebuilds, in Docker volumes |

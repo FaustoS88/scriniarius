@@ -1,9 +1,17 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Client, errors } from '@opensearch-project/opensearch';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { IndexDocumentDto } from './dto/index-document.dto';
 import { FilesService } from './files.service';
-import { fileType, OcrService } from './ocr.service';
+import {
+  fileType,
+  OcrService,
+  type FileType,
+  type OcrRead,
+} from './ocr.service';
 
 const INDEX = 'documents';
 // As much text as the attachments pipeline extracts from a file
@@ -17,8 +25,12 @@ export interface Upload {
 
 @Injectable()
 export class SearchService {
-  // Uploads and deletes run one at a time, in the order they came: enough for one person's archive
+  // File stores, index writes and deletes run one at a time; an upload reads its text before taking a turn
   private queue: Promise<unknown> = Promise.resolve();
+  // OCR reads one upload at a time, without holding the queue that changes the index and files
+  private ocrQueue: Promise<unknown> = Promise.resolve();
+  // Uploads and deletes of the same id take turns, in the order they came
+  private readonly idTurns = new Map<string, Promise<unknown>>();
   private readonly logger = new Logger(SearchService.name);
 
   constructor(
@@ -30,6 +42,22 @@ export class SearchService {
   private inTurn<T>(task: () => Promise<T>): Promise<T> {
     const result = this.queue.then(task);
     this.queue = result.catch(() => {});
+    return result;
+  }
+
+  private inOcrTurn<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.ocrQueue.then(task);
+    this.ocrQueue = result.catch(() => {});
+    return result;
+  }
+
+  private inIdTurn<T>(id: string, task: () => Promise<T>): Promise<T> {
+    const result = (this.idTurns.get(id) ?? Promise.resolve()).then(task);
+    const tail = result.catch(() => {});
+    this.idTurns.set(id, tail);
+    void tail.then(() => {
+      if (this.idTurns.get(id) === tail) this.idTurns.delete(id);
+    });
     return result;
   }
 
@@ -68,65 +96,92 @@ export class SearchService {
   // Text that Tesseract reads goes in as `attachment` instead, which the pipeline leaves as it is.
   // Writes the new file, points the document at it, then deletes the id's older files
   index(doc: IndexDocumentDto, file?: Upload): Promise<{ indexed: string }> {
-    return this.inTurn(async () => {
-      const id = doc.id ?? randomUUID();
-      let stored: { hash: string; written: boolean } | undefined;
-      let view: { hash: string; written: boolean } | undefined;
-      let body: object = doc;
-      if (file) {
-        stored = await this.files.store(id, file.buffer);
-        const type = fileType(file.buffer);
-        // A failed reading leaves the file to the pipeline
-        const read =
-          type &&
-          (await this.ocr
-            .read(this.files.path(id, stored.hash), type)
-            .catch((error: Error) => {
-              this.logger.warn(`OCR could not read ${id}: ${error.message}`);
-              return undefined;
-            }));
-        try {
-          if (read?.view) view = await this.files.store(id, read.view);
-        } catch (error) {
-          this.logger.warn(
-            `Could not store the viewer copy of ${id}: ${error instanceof Error ? error.message : String(error)}`,
-          );
+    const id = doc.id ?? randomUUID();
+    return this.inIdTurn(id, async () => {
+      const type = file && fileType(file.buffer);
+      const read =
+        file && type
+          ? await this.inOcrTurn(() => this.readUpload(id, file, type))
+          : undefined;
+      return this.inTurn(async () => {
+        let stored: { hash: string; written: boolean } | undefined;
+        let view: { hash: string; written: boolean } | undefined;
+        let body: object = doc;
+        if (file) {
+          stored = await this.files.store(id, file.buffer);
+          try {
+            if (read?.view) view = await this.files.store(id, read.view);
+          } catch (error) {
+            this.logger.warn(
+              `Could not store the viewer copy of ${id}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+          body = {
+            ...doc,
+            ...(read === undefined
+              ? { data: file.buffer.toString('base64') }
+              : {
+                  attachment: {
+                    content: read.text.slice(0, MAX_TEXT),
+                    content_type: type,
+                  },
+                }),
+            ...(view ? { view: { sha256: view.hash } } : {}),
+            original: {
+              name: file.originalname,
+              size: file.buffer.length,
+              sha256: stored.hash,
+            },
+          };
         }
-        body = {
-          ...doc,
-          ...(read === undefined
-            ? { data: file.buffer.toString('base64') }
-            : {
-                attachment: {
-                  content: read.text.slice(0, MAX_TEXT),
-                  content_type: type,
-                },
-              }),
-          ...(view ? { view: { sha256: view.hash } } : {}),
-          original: {
-            name: file.originalname,
-            size: file.buffer.length,
-            sha256: stored.hash,
-          },
-        };
-      }
-      try {
-        await this.client.index({
-          index: INDEX,
-          id,
-          body,
-          pipeline: 'attachments',
-          refresh: 'true',
-        });
-      } catch (error) {
-        // A file that was already there may be the one the current document points at
-        if (stored?.written) await this.files.removeOne(id, stored.hash);
-        if (view?.written) await this.files.removeOne(id, view.hash);
-        throw error;
-      }
-      await this.files.remove(id, stored?.hash, view?.hash);
-      return { indexed: id };
+        try {
+          await this.client.index({
+            index: INDEX,
+            id,
+            body,
+            pipeline: 'attachments',
+            refresh: 'true',
+          });
+        } catch (error) {
+          // A file that was already there may be the one the current document points at
+          if (stored?.written) await this.files.removeOne(id, stored.hash);
+          if (view?.written) await this.files.removeOne(id, view.hash);
+          throw error;
+        }
+        await this.files.remove(id, stored?.hash, view?.hash);
+        return { indexed: id };
+      });
     });
+  }
+
+  // OCR reads the upload from a temporary file, before the queue stores and indexes it; any failure leaves it to the pipeline
+  private async readUpload(
+    id: string,
+    file: Upload,
+    type: FileType,
+  ): Promise<OcrRead | undefined> {
+    let dir: string | undefined;
+    try {
+      dir = await mkdtemp(join(tmpdir(), 'scriniarius-ocr-'));
+      const path = join(dir, 'upload');
+      await writeFile(path, file.buffer);
+      return await this.ocr.read(path, type);
+    } catch (error) {
+      this.logger.warn(
+        `OCR could not read ${id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return undefined;
+    } finally {
+      if (dir) {
+        await rm(dir, { recursive: true, force: true }).catch(
+          (error: Error) => {
+            this.logger.warn(
+              `Could not remove the OCR temporary files of ${id}: ${error.message}`,
+            );
+          },
+        );
+      }
+    }
   }
 
   // Where a document's file is, and its original name; 404 when there is no such document or it has no file
@@ -168,15 +223,17 @@ export class SearchService {
 
   // The document, then its files; 404 when there was no such document, after deleting any file left of it
   deleteDocument(id: string): Promise<{ deleted: string }> {
-    return this.inTurn(async () => {
-      const { statusCode } = await this.client.delete(
-        { index: INDEX, id, refresh: 'true' },
-        { ignore: [404] },
-      );
-      await this.files.remove(id);
-      if (statusCode === 404) throw new NotFoundException();
-      return { deleted: id };
-    });
+    return this.inIdTurn(id, () =>
+      this.inTurn(async () => {
+        const { statusCode } = await this.client.delete(
+          { index: INDEX, id, refresh: 'true' },
+          { ignore: [404] },
+        );
+        await this.files.remove(id);
+        if (statusCode === 404) throw new NotFoundException();
+        return { deleted: id };
+      }),
+    );
   }
 
   // The index, then every file; the files are cleared even when the index is already gone, so a retry still empties the directory
