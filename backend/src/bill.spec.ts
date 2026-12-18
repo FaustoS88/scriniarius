@@ -84,6 +84,13 @@ describe('readBill', () => {
     expect(bill.fields.every((field) => field.confirmed)).toBe(true);
   });
 
+  it('confirms the fields when the second text has non-breaking spaces', () => {
+    const second = electricity.join('\n').replace(/ /g, '\u00a0');
+    const bill = readBill(electricity, second)!;
+
+    expect(bill.fields.every((field) => field.confirmed)).toBe(true);
+  });
+
   it('does not confirm a date that only one text has', () => {
     const bill = readBill(
       electricity,

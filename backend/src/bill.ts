@@ -345,8 +345,10 @@ export function readBill(
   }
 
   if (otherText) {
+    // Tika puts non-breaking spaces between words; compare on plain single spaces.
+    const other = otherText.replace(/\s+/g, ' ');
     for (const f of fields) {
-      if (!ANCHORS[f.name].test(otherText)) continue;
+      if (!ANCHORS[f.name].test(other)) continue;
       const money = ['subtotal', 'tax', 'total'].includes(f.name);
       const suffix =
         f.name === 'taxRate'
@@ -380,7 +382,7 @@ export function readBill(
         : date
           ? '(?![\\d/])'
           : '(?![A-Za-z0-9-])';
-      if (new RegExp(`${start}${escaped}${end}${suffix}`, 'i').test(otherText))
+      if (new RegExp(`${start}${escaped}${end}${suffix}`, 'i').test(other))
         f.confirmed = true;
     }
   }
