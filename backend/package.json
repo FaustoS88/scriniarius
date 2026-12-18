@@ -11,6 +11,7 @@
     "start:prod": "bun dist/main.js",
     "lint": "eslint \"src/**/*.ts\"",
     "test": "bun test",
+    "bench:bills": "bun src/bill.bench.ts",
     "test:watch": "bun test --watch",
     "test:cov": "bun test --coverage"
   },

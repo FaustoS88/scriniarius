@@ -43,6 +43,7 @@ describe('SearchService', () => {
     search: mock(),
     index: mock(),
     get: mock(),
+    update: mock(),
     delete: mock(),
     indices: { delete: mock() },
   };
@@ -52,7 +53,7 @@ describe('SearchService', () => {
   const files = new FilesService();
   delete Bun.env.FILES_DIR;
   // Tesseract is faked; by default every file has its own text, which the pipeline reads
-  const ocr = { read: mock() };
+  const ocr = { read: mock(), pages: mock() };
   const service = new SearchService(
     client as unknown as Client,
     files,
@@ -67,12 +68,15 @@ describe('SearchService', () => {
       client.search,
       client.index,
       client.get,
+      client.update,
       client.delete,
       client.indices.delete,
       ocr.read,
+      ocr.pages,
     ].forEach((fn) => fn.mockReset());
     client.index.mockResolvedValue({ body: {} });
     ocr.read.mockResolvedValue(undefined);
+    ocr.pages.mockResolvedValue([]);
     await files.clear();
   });
   afterAll(() => rmSync(dir, { recursive: true }));
@@ -203,6 +207,157 @@ describe('SearchService', () => {
       size: 4,
       sha256: sha256(photo),
     });
+  });
+
+  const billPages = [
+    `DATOS DE LA FACTURA DE ELECTRICIDAD
+IMPORTE FACTURA: 121,00 €
+Nº Factura: 260000001
+Fecha emisión factura: 25/09/2026
+Periodo de consumo: Del 26/08/2026 al 21/09/2026
+Fecha de cargo/fecha límite de pago: 30/09/2026
+Consumo total: 100,000 kWh`,
+    `DETALLE DE LA FACTURA
+Cargo de prueba: P1 100,000 kWh 0,450000 €/kWh 45,00 €
+Otro cargo: P2 100,000 kWh 0,450000 €/kWh 45,00 €
+Término de Energía Activa: P1 60,000 kWh 0,100000 €/kWh 6,00 €
+Término de Energía Activa: P2 40,000 kWh 0,100000 €/kWh 4,00 €
+Base imponible 100,00 €
+IVA (21%) 21,00 €`,
+  ];
+
+  it("keeps a text PDF's bill values after Tika has read the text, with their pages and checks", async () => {
+    ocr.pages.mockResolvedValue(billPages);
+    client.get.mockResolvedValue({
+      body: { _source: { attachment: { content: billPages.join('\n') } } },
+    });
+    client.update.mockResolvedValue({ body: {} });
+
+    await service.index({ id: 'bill' }, upload('%PDF-', 'bill.pdf'));
+
+    expect(ocr.pages).toHaveBeenCalledWith(files.path('bill', sha256('%PDF-')));
+    expect(client.get).toHaveBeenCalledWith({
+      index: 'documents',
+      id: 'bill',
+      _source_includes: 'attachment.content',
+    });
+    const [[call]] = client.update.mock.calls as [
+      [
+        {
+          index: string;
+          id: string;
+          body: {
+            doc: {
+              bill: {
+                fields: {
+                  name: string;
+                  value: string;
+                  page: number;
+                  confirmed: boolean;
+                }[];
+                checks: { name: string; ok: boolean }[];
+              };
+            };
+          };
+        },
+      ],
+    ];
+    expect(call.index).toBe('documents');
+    expect(call.id).toBe('bill');
+    expect(call.body.doc.bill.checks).toEqual([
+      { name: 'total', ok: true },
+      { name: 'tax', ok: true },
+      { name: 'detail', ok: true },
+      { name: 'consumption', ok: true },
+    ]);
+    expect(
+      call.body.doc.bill.fields.find((field) => field.name === 'issued'),
+    ).toMatchObject({
+      name: 'issued',
+      value: '2026-09-25',
+      page: 1,
+      confirmed: true,
+    });
+    expect(
+      call.body.doc.bill.fields.find((field) => field.name === 'total'),
+    ).toMatchObject({ name: 'total', value: '12100' });
+  });
+
+  it('does not confirm a bill field that only one text has', async () => {
+    ocr.pages.mockResolvedValue(billPages);
+    client.get.mockResolvedValue({
+      body: {
+        _source: {
+          attachment: {
+            content: billPages.join('\n').replace('25/09/2026', '25/09/2027'),
+          },
+        },
+      },
+    });
+    client.update.mockResolvedValue({ body: {} });
+
+    await service.index({ id: 'bill' }, upload('%PDF-', 'bill.pdf'));
+
+    const [[{ body }]] = client.update.mock.calls as [
+      [
+        {
+          body: {
+            doc: { bill: { fields: { name: string; confirmed: boolean }[] } };
+          };
+        },
+      ],
+    ];
+    expect(
+      body.doc.bill.fields.find((field) => field.name === 'issued')?.confirmed,
+    ).toBe(false);
+  });
+
+  it('leaves a bill field unconfirmed when arithmetic cannot close it and no second text confirms it', async () => {
+    ocr.pages.mockResolvedValue(
+      billPages.map((page) => page.replace('121,00 €', '122,00 €')),
+    );
+    client.get.mockResolvedValue({
+      body: { _source: { attachment: { content: billPages.join('\n') } } },
+    });
+    client.update.mockResolvedValue({ body: {} });
+
+    await service.index({ id: 'bill' }, upload('%PDF-', 'bill.pdf'));
+
+    const [[{ body }]] = client.update.mock.calls as [
+      [
+        {
+          body: {
+            doc: { bill: { fields: { name: string; confirmed: boolean }[] } };
+          };
+        },
+      ],
+    ];
+    expect(
+      body.doc.bill.fields.find((field) => field.name === 'total')?.confirmed,
+    ).toBe(false);
+  });
+
+  it('does not ask Tika for a plain text PDF and leaves it without bill fields', async () => {
+    ocr.pages.mockResolvedValue(['harbour survey']);
+
+    await service.index({ id: 'plain' }, upload('%PDF-'));
+
+    expect(client.get).not.toHaveBeenCalled();
+    expect(client.update).not.toHaveBeenCalled();
+  });
+
+  it("keeps the upload when the bill's fields cannot be stored", async () => {
+    const warn = spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    ocr.pages.mockResolvedValue(billPages);
+    client.get.mockRejectedValue(new Error('OpenSearch unavailable'));
+
+    expect(await service.index({ id: 'bill' }, upload('%PDF-'))).toEqual({
+      indexed: 'bill',
+    });
+    expect(warn).toHaveBeenCalledWith(
+      'Could not confirm the bill fields of bill: OpenSearch unavailable',
+    );
+    warn.mockRestore();
   });
 
   it('indexes the file through the pipeline when Tesseract fails, and logs why', async () => {

@@ -57,6 +57,14 @@ export class OcrService {
     }
   }
 
+  // The page texts as pdftotext lays them out, for the bill reader; Tika still supplies the searchable text.
+  async pages(path: string): Promise<string[]> {
+    return (await this.run(['pdftotext', '-layout', '-q', path, '-']))
+      .toString()
+      .split('\f')
+      .slice(0, -1);
+  }
+
   // Reads the pages without text, and lays their text over them with qpdf; a copy that cannot be made leaves the text alone
   private async readPages(
     path: string,
