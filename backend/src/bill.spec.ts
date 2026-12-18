@@ -112,6 +112,19 @@ describe('readBill', () => {
     expect(fieldValue(bill, 'due')?.confirmed).toBe(true);
   });
 
+  it('does not confirm a date with the value of another field in the second text', () => {
+    const sameDates = electricity.map((page) =>
+      page.replace('25/09/2026', '30/09/2026'),
+    );
+    const bill = readBill(sameDates, electricity.join('\n'))!;
+
+    expect(fieldValue(bill, 'issued')).toMatchObject({
+      value: '2026-09-30',
+      confirmed: false,
+    });
+    expect(fieldValue(bill, 'due')?.confirmed).toBe(true);
+  });
+
   it('does not confirm a rate that only matches a number elsewhere in the other text', () => {
     const bill = readBill(
       electricity.map((page) => page.replace('IVA (21%)', 'IVA (25%)')),

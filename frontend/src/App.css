@@ -58,6 +58,17 @@ header h1 {
   color: #5b564e;
 }
 
+.bill-review-open {
+  margin-bottom: 1.5rem;
+  padding: 0.4rem 1rem;
+  border: 1px solid #c9c1b3;
+  border-radius: 8px;
+  background: #fffdf9;
+  color: #5b564e;
+  font: inherit;
+  cursor: pointer;
+}
+
 .search {
   width: 100%;
   padding: 0.8rem 1rem;

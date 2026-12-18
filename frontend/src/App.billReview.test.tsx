@@ -52,3 +52,51 @@ it('shows the bill review after a bill has been uploaded', async () => {
     expect.objectContaining({ credentials: 'include' }),
   );
 });
+
+it('keeps the bill review reachable after a reload', async () => {
+  spyOn(globalThis, 'fetch').mockImplementation((async (
+    url: string,
+    init?: RequestInit,
+  ) => {
+    if (init?.method === 'POST' && url.endsWith('/search/index')) {
+      return new Response(JSON.stringify({ indexed: 'a' }), { status: 201 });
+    }
+    if (url.endsWith('/bill-review')) {
+      return new Response(JSON.stringify(report), { status: 200 });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  }) as unknown as typeof fetch);
+  const first = render(<App />);
+  const file = new File(['%PDF-1.4 bill'], 'bill.pdf', {
+    type: 'application/pdf',
+  });
+
+  fireEvent.change(first.container.querySelector('input[type=file]')!, {
+    target: { files: [file] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+  expect(await screen.findByText(report.todo[0].text)).toBeTruthy();
+  expect(window.location.search).toBe('?review=1');
+
+  first.unmount();
+  render(<App />);
+
+  expect(await screen.findByText(report.todo[0].text)).toBeTruthy();
+});
+
+it('opens the bill review from its button without uploading again', async () => {
+  spyOn(globalThis, 'fetch').mockImplementation((async (
+    url: string,
+  ) => {
+    if (url.endsWith('/bill-review')) {
+      return new Response(JSON.stringify(report), { status: 200 });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  }) as unknown as typeof fetch);
+  render(<App />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Bill review' }));
+
+  expect(await screen.findByText(report.todo[0].text)).toBeTruthy();
+  expect(window.location.search).toBe('?review=1');
+});

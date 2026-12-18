@@ -157,12 +157,24 @@ it('opens a confirmed bill value on its page, with the value highlighted', async
   render(<App />);
   search('harbour');
 
-  fireEvent.click(await screen.findByRole('link', { name: 'Subtotal 117,00 €' }));
+  const fieldLink = await screen.findByRole('link', {
+    name: 'Subtotal 117,00 €',
+  });
+  expect(fieldLink.getAttribute('href')).toBe(
+    `http://localhost:3000/documents/a%2Fb/file?sha256=${'a'.repeat(64)}`,
+  );
+  fireEvent.click(fieldLink);
 
   expect(await screen.findByRole('dialog', { name: 'report.pdf' })).toBeTruthy();
   expect(shown?.terms).toEqual(['117,00']);
   expect(shown?.entireWord).toBe(false);
   expect(shown?.initialPage).toBe(2);
+  expect(shown?.path).toBe(
+    `/documents/a%2Fb/file?sha256=${'a'.repeat(64)}`,
+  );
+  expect(shown?.original).toBe(
+    `http://localhost:3000/documents/a%2Fb/file?sha256=${'a'.repeat(64)}`,
+  );
 });
 
 it('shows an unconfirmed bill value as something to review, not as a link', async () => {
@@ -229,7 +241,15 @@ it('opens an evidence link from the bill review at its page with the quote', asy
       {
         id: 'due-a',
         text: 'This bill is due on 30/09/2026.',
-        evidence: [{ documentId: 'a', title: 'a.pdf', page: 2, quote: '30/09/2026' }],
+        evidence: [
+          {
+            documentId: 'a',
+            title: 'a.pdf',
+            page: 2,
+            quote: '30/09/2026',
+            sha256: 'b'.repeat(64),
+          },
+        ],
       },
     ],
     changed: [],
@@ -264,4 +284,10 @@ it('opens an evidence link from the bill review at its page with the quote', asy
   expect(shown?.terms).toEqual(['30/09/2026']);
   expect(shown?.initialPage).toBe(2);
   expect(shown?.entireWord).toBe(false);
+  expect(shown?.path).toBe(
+    `/documents/a/file?sha256=${'b'.repeat(64)}`,
+  );
+  expect(shown?.original).toBe(
+    `http://localhost:3000/documents/a/file?sha256=${'b'.repeat(64)}`,
+  );
 });

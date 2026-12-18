@@ -1,9 +1,17 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { API_URL, apiFetch, errorMessage } from '../api';
-import type { BillReviewEvidence, BillReviewItem, BillReviewReport } from '../billReview';
+import {
+  withFileVersion,
+  type BillReviewEvidence,
+  type BillReviewItem,
+  type BillReviewReport,
+} from '../billReview';
 
 function evidenceUrl(evidence: BillReviewEvidence): string {
-  return `${API_URL}/documents/${encodeURIComponent(evidence.documentId)}/file`;
+  return withFileVersion(
+    `${API_URL}/documents/${encodeURIComponent(evidence.documentId)}/file`,
+    evidence.sha256,
+  );
 }
 
 function BillReviewGroup({

@@ -71,6 +71,21 @@ describe('OpenAPI', () => {
     });
   });
 
+  it('gives the document file and viewer routes the optional hash of an evidence file', () => {
+    for (const path of ['/documents/{id}/file', '/documents/{id}/view']) {
+      const params = (
+        doc.paths[path].get!.parameters as ParameterObject[]
+      ).filter((p) => p.in === 'query');
+      expect(
+        params.map((p) => [
+          p.name,
+          p.required,
+          (p.schema as SchemaObject).type,
+        ]),
+      ).toEqual([['sha256', false, 'string']]);
+    }
+  });
+
   it('takes a file beside the fields and one part per tag as multipart, and the fields alone as JSON', () => {
     const { content } = doc.paths['/search/index'].post!
       .requestBody as RequestBodyObject;
@@ -132,6 +147,7 @@ describe('OpenAPI', () => {
       '401',
       '403',
       '404',
+      '409',
       '429',
       '500',
     ]);
@@ -140,6 +156,7 @@ describe('OpenAPI', () => {
       '401',
       '403',
       '404',
+      '409',
       '429',
       '500',
     ]);

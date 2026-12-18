@@ -7,7 +7,7 @@ import {
   mock,
   spyOn,
 } from 'bun:test';
-import { Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { ApiResponse, Client, errors } from '@opensearch-project/opensearch';
 import { createHash } from 'node:crypto';
 import {
@@ -146,23 +146,36 @@ describe('SearchService', () => {
     },
   );
 
-  it('lists every document with its bill reading and without its text', async () => {
+  it('lists every document with its bill reading, file hash and without its text', async () => {
     const bill = { fields: [], checks: [] };
     client.search.mockResolvedValue({
       body: {
-        hits: { hits: [{ _id: 'a/b', _source: { title: 'a.pdf', bill } }] },
+        hits: {
+          hits: [
+            {
+              _id: 'a/b',
+              _source: {
+                title: 'a.pdf',
+                bill,
+                original: { sha256: sha256('bill') },
+              },
+            },
+          ],
+        },
       },
     });
 
     const docs = await service.billDocuments();
-    expect(docs).toEqual([{ id: 'a/b', title: 'a.pdf', bill }]);
+    expect(docs).toEqual([
+      { id: 'a/b', title: 'a.pdf', bill, sha256: sha256('bill') },
+    ]);
     expect(client.search).toHaveBeenCalledWith({
       index: 'documents',
       ignore_unavailable: true,
       size: 10_000,
       body: {
         query: { match_all: {} },
-        _source: ['title', 'bill'],
+        _source: ['title', 'bill', 'original.sha256'],
       },
     });
   });
@@ -877,6 +890,49 @@ IVA (21%) 21,00 €`,
     });
     expect(client.get).toHaveBeenCalledWith(
       { index: 'documents', id: 'scan', _source_includes: 'view' },
+      { ignore: [404] },
+    );
+  });
+
+  it('serves the original and viewer files only for the file version an evidence link names', async () => {
+    const original = Buffer.from('%PDF- original');
+    const view = Buffer.from('%PDF- with text');
+    const originalSha = sha256(original);
+    const viewSha = sha256(view);
+    await files.store('harbour', original);
+    await files.store('harbour', view);
+    client.get.mockResolvedValue({
+      body: {
+        found: true,
+        _source: {
+          original: { name: 'report.pdf', sha256: originalSha },
+          view: { sha256: viewSha },
+        },
+      },
+    });
+
+    expect(await service.original('harbour', originalSha)).toEqual({
+      name: 'report.pdf',
+      path: files.path('harbour', originalSha),
+    });
+    expect(await service.view('harbour', originalSha)).toEqual({
+      path: files.path('harbour', viewSha),
+    });
+
+    const originalFailure = await service
+      .original('harbour', sha256('another file'))
+      .catch((error: unknown) => error);
+    expect(originalFailure).toBeInstanceOf(ConflictException);
+    const viewFailure = await service
+      .view('harbour', sha256('another file'))
+      .catch((error: unknown) => error);
+    expect(viewFailure).toBeInstanceOf(ConflictException);
+    expect(client.get).toHaveBeenCalledWith(
+      {
+        index: 'documents',
+        id: 'harbour',
+        _source_includes: ['original', 'original.sha256'],
+      },
       { ignore: [404] },
     );
   });

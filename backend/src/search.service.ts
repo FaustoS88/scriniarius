@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Client, errors } from '@opensearch-project/opensearch';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -71,18 +76,23 @@ export class SearchService {
       size: 10_000,
       body: {
         query: { match_all: {} },
-        _source: ['title', 'bill'],
+        _source: ['title', 'bill', 'original.sha256'],
       },
     });
     return (
       response.body.hits.hits as {
         _id: string;
-        _source?: { title?: string; bill?: BillReviewDocument['bill'] };
+        _source?: {
+          title?: string;
+          bill?: BillReviewDocument['bill'];
+          original?: { sha256?: string };
+        };
       }[]
     ).map((hit) => ({
       id: hit._id,
       title: hit._source?.title,
       bill: hit._source?.bill,
+      sha256: hit._source?.original?.sha256,
     }));
   }
 
@@ -258,15 +268,18 @@ export class SearchService {
   }
 
   // Where a document's file is, and its original name; 404 when there is no such document or it has no file
-  async original(id: string): Promise<{ name: string; path: string }> {
-    const { name, path } = await this.located(id, 'original');
+  async original(
+    id: string,
+    sha256?: string,
+  ): Promise<{ name: string; path: string }> {
+    const { name, path } = await this.located(id, 'original', sha256);
     if (!name) throw new NotFoundException();
     return { name, path };
   }
 
   // Where a document's copy for the viewer is; 404 when the document has no copy
-  async view(id: string): Promise<{ path: string }> {
-    const { path } = await this.located(id, 'view');
+  async view(id: string, sha256?: string): Promise<{ path: string }> {
+    const { path } = await this.located(id, 'view', sha256);
     return { path };
   }
 
@@ -274,9 +287,14 @@ export class SearchService {
   private async located(
     id: string,
     field: 'original' | 'view',
+    sha256?: string,
   ): Promise<{ name?: string; sha256: string; path: string }> {
     const { body } = await this.client.get(
-      { index: INDEX, id, _source_includes: field },
+      {
+        index: INDEX,
+        id,
+        _source_includes: sha256 ? [field, 'original.sha256'] : field,
+      },
       { ignore: [404] },
     );
     const source = body._source as
@@ -289,6 +307,10 @@ export class SearchService {
     // The hash comes from the index: only a SHA-256 names a file
     if (!file || !/^[0-9a-f]{64}$/.test(file.sha256))
       throw new NotFoundException();
+    if (sha256 !== undefined && source?.original?.sha256 !== sha256)
+      throw new ConflictException(
+        'The document has changed since this review. Search again.',
+      );
     const path = this.files.path(id, file.sha256);
     if (!(await Bun.file(path).exists())) throw new NotFoundException();
     return { ...file, path };

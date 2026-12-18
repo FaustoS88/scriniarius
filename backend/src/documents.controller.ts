@@ -4,12 +4,15 @@ import {
   Get,
   Header,
   Param,
+  Query,
   StreamableFile,
 } from '@nestjs/common';
 import {
+  ApiConflictResponse,
   ApiInternalServerErrorResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
+  ApiQuery,
   ApiTooManyRequestsResponse,
   ApiForbiddenResponse,
   ApiUnauthorizedResponse,
@@ -43,10 +46,22 @@ export class DocumentsController {
   @ApiNotFoundResponse({
     description: 'No such document, or one without a stored file',
   })
+  @ApiConflictResponse({
+    description: 'The file is not the one the evidence link was built from',
+  })
+  @ApiQuery({
+    name: 'sha256',
+    required: false,
+    type: String,
+    description: 'The SHA-256 of the file the link was built from',
+  })
   @ApiTooManyRequestsResponse({ description: 'OpenSearch is busy, try again' })
   @ApiInternalServerErrorResponse({ description: 'OpenSearch failed' })
-  async file(@Param('id') id: string): Promise<StreamableFile> {
-    const { name, path } = await this.searchService.original(id);
+  async file(
+    @Param('id') id: string,
+    @Query('sha256') sha256?: string,
+  ): Promise<StreamableFile> {
+    const { name, path } = await this.searchService.original(id, sha256);
     const file = Bun.file(path);
     const pdf = (await file.slice(0, 5).text()) === '%PDF-';
     return new StreamableFile(createReadStream(path), {
@@ -63,10 +78,22 @@ export class DocumentsController {
   @ApiNotFoundResponse({
     description: 'No such document, or one without a copy for the viewer',
   })
+  @ApiConflictResponse({
+    description: 'The file is not the one the evidence link was built from',
+  })
+  @ApiQuery({
+    name: 'sha256',
+    required: false,
+    type: String,
+    description: 'The SHA-256 of the file the link was built from',
+  })
   @ApiTooManyRequestsResponse({ description: 'OpenSearch is busy, try again' })
   @ApiInternalServerErrorResponse({ description: 'OpenSearch failed' })
-  async view(@Param('id') id: string): Promise<StreamableFile> {
-    const { path } = await this.searchService.view(id);
+  async view(
+    @Param('id') id: string,
+    @Query('sha256') sha256?: string,
+  ): Promise<StreamableFile> {
+    const { path } = await this.searchService.view(id, sha256);
     const file = Bun.file(path);
     return new StreamableFile(createReadStream(path), {
       type: 'application/pdf',

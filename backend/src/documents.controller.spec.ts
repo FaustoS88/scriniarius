@@ -7,7 +7,11 @@ import {
   it,
   mock,
 } from 'bun:test';
-import { INestApplication, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  INestApplication,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Client } from '@opensearch-project/opensearch';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -86,7 +90,7 @@ describe('DocumentsController', () => {
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['content-length']).toBe('21');
     expect((res.body as Buffer).toString()).toBe('%PDF-1.4 the aardvark');
-    expect(service.original).toHaveBeenCalledWith('report');
+    expect(service.original).toHaveBeenCalledWith('report', undefined);
   });
 
   it('serves any other file as an application/octet-stream attachment, with nosniff', async () => {
@@ -117,14 +121,14 @@ describe('DocumentsController', () => {
     serve('report.pdf', '%PDF-1.4');
 
     await signedIn().get('/documents/a%2F..%2Fb/file').expect(200);
-    expect(service.original).toHaveBeenCalledWith('a/../b');
+    expect(service.original).toHaveBeenCalledWith('a/../b', undefined);
   });
 
   it('answers 404 when the document has no file', async () => {
     service.original.mockRejectedValue(new NotFoundException());
 
     await signedIn().get('/documents/note-1/file').expect(404);
-    expect(service.original).toHaveBeenCalledWith('note-1');
+    expect(service.original).toHaveBeenCalledWith('note-1', undefined);
   });
 
   it('serves the copy for the viewer as a PDF inline, with nosniff', async () => {
@@ -143,21 +147,48 @@ describe('DocumentsController', () => {
       String(Buffer.byteLength(content)),
     );
     expect((res.body as Buffer).toString()).toBe(content);
-    expect(service.view).toHaveBeenCalledWith('scan');
+    expect(service.view).toHaveBeenCalledWith('scan', undefined);
   });
 
   it('answers 404 when the document has no copy for the viewer', async () => {
     service.view.mockRejectedValue(new NotFoundException());
 
     await signedIn().get('/documents/note-1/view').expect(404);
-    expect(service.view).toHaveBeenCalledWith('note-1');
+    expect(service.view).toHaveBeenCalledWith('note-1', undefined);
   });
 
   it('passes an id holding / sent as %2F to the viewer route whole', async () => {
     serveView('%PDF-1.4');
 
     await signedIn().get('/documents/a%2F..%2Fb/view').expect(200);
-    expect(service.view).toHaveBeenCalledWith('a/../b');
+    expect(service.view).toHaveBeenCalledWith('a/../b', undefined);
+  });
+
+  it('passes the file hash an evidence link names to the file and viewer routes', async () => {
+    const sha256 = 'a'.repeat(64);
+    serve('report.pdf', '%PDF-1.4');
+    serveView('%PDF-1.4');
+
+    await signedIn().get(`/documents/report/file?sha256=${sha256}`).expect(200);
+    await signedIn().get(`/documents/scan/view?sha256=${sha256}`).expect(200);
+
+    expect(service.original).toHaveBeenCalledWith('report', sha256);
+    expect(service.view).toHaveBeenCalledWith('scan', sha256);
+  });
+
+  it('answers 409 when the evidence link names another version of the document', async () => {
+    service.original.mockRejectedValue(
+      new ConflictException(
+        'The document has changed since this review. Search again.',
+      ),
+    );
+
+    const res = await signedIn()
+      .get(`/documents/report/file?sha256=${'b'.repeat(64)}`)
+      .expect(409);
+    expect((res.body as { message?: string }).message).toBe(
+      'The document has changed since this review. Search again.',
+    );
   });
 
   it('deletes one document and answers with its id', async () => {

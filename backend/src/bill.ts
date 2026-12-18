@@ -40,25 +40,6 @@ export interface BillReading {
   checks: BillCheck[];
 }
 
-// Words on the label of a field. Tika loses the columns, so this is only a guard that the
-// printed value appears in a bill that talks about the field, not proof that the two sit together.
-const ANCHORS: Record<BillFieldName, RegExp> = {
-  invoice: /factura/i,
-  issued: /emisi[oó]n/i,
-  due: /vencimiento|fecha de cargo|fecha límite de pago/i,
-  periodStart: /periodo de consumo/i,
-  periodEnd: /periodo de consumo/i,
-  subtotal: /base imponible/i,
-  tax: /\biva\b|impuestos/i,
-  taxRate: /\biva\b|impuestos/i,
-  total: /importe factura|total a pagar|total factura|total importe factura/i,
-  consumption: /consumo total/i,
-  supplier: /NOBE SOLUCIONES|DIGI Spain Telecom/i,
-  energyPriceP1: /término de energía activa/i,
-  energyPriceP2: /término de energía activa/i,
-  energyPriceP3: /término de energía activa/i,
-};
-
 interface Found {
   match: RegExpMatchArray;
   page: number;
@@ -222,13 +203,9 @@ function energyPrices(pages: string[]): BillField[] {
   return fields;
 }
 
-// Returns the bill's readable values with their page and arithmetic checks. `otherText` is the
-// independent text of a second reader, if there is one.
-export function readBill(
-  pages: string[],
-  otherText?: string,
-): BillReading | undefined {
-  if (pages.length === 0) return undefined;
+// The values a text prints, with their page, before any confirmation.
+function readFields(pages: string[]): BillField[] {
+  if (pages.length === 0) return [];
 
   const fields: BillField[] = [];
 
@@ -358,6 +335,18 @@ export function readBill(
   );
   fields.push(...energyPrices(pages));
 
+  return fields;
+}
+
+// Returns the bill's readable values with their page and arithmetic checks. `otherText` is the
+// independent text of a second reader, if there is one.
+export function readBill(
+  pages: string[],
+  otherText?: string,
+): BillReading | undefined {
+  if (pages.length === 0) return undefined;
+
+  const fields = readFields(pages);
   if (!fields.some((f) => f.name === 'total')) return undefined;
 
   const byName = (name: BillFieldName) => fields.find((f) => f.name === name);
@@ -418,49 +407,14 @@ export function readBill(
 
   if (otherText) {
     // Tika puts non-breaking spaces between words; compare on plain single spaces.
-    const other = otherText.replace(/\s+/g, ' ');
+    // Each line is read on its own, so a value under another label cannot confirm this one.
+    const other = new Map(
+      readFields(otherText.replace(/[^\S\r\n]+/g, ' ').split(/\r?\n/)).map(
+        (f) => [f.name, f],
+      ),
+    );
     for (const f of fields) {
-      if (!ANCHORS[f.name].test(other)) continue;
-      const money = ['subtotal', 'tax', 'total'].includes(f.name);
-      const suffix =
-        f.name === 'taxRate'
-          ? '\\s*%'
-          : f.name === 'consumption'
-            ? '\\s*kwh'
-            : f.name.startsWith('energyPrice')
-              ? '\\s*€/kwh'
-              : money
-                ? '\\s*€'
-                : '';
-      const escaped = f.raw
-        .trim()
-        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        .replace(/\s+/g, '\\s*');
-      const numeric = [
-        'subtotal',
-        'tax',
-        'taxRate',
-        'total',
-        'consumption',
-        'energyPriceP1',
-        'energyPriceP2',
-        'energyPriceP3',
-      ].includes(f.name);
-      const date = ['issued', 'due', 'periodStart', 'periodEnd'].includes(
-        f.name,
-      );
-      const start = numeric
-        ? '(?<![\\d.,+\\-])'
-        : date
-          ? '(?<![\\d/])'
-          : '(?<![A-Za-z0-9._/-])';
-      const end = numeric
-        ? '(?![\\d.,+\\-])'
-        : date
-          ? '(?![\\d/])'
-          : '(?![A-Za-z0-9._/-])';
-      if (new RegExp(`${start}${escaped}${end}${suffix}`, 'i').test(other))
-        f.confirmed = true;
+      if (other.get(f.name)?.value === f.value) f.confirmed = true;
     }
   }
 
