@@ -8,6 +8,7 @@ interface ViewerProps {
   original: string;
   terms: string[];
   entireWord: boolean;
+  initialPage?: number;
   onClose: () => void;
   onSignedOut: () => void;
 }
@@ -139,6 +140,49 @@ it('leaves a click with Cmd or Ctrl, or the middle button, to the browser', asyn
   }
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(shown).toBeNull();
+});
+
+it('opens a confirmed bill value on its page, with the value highlighted', async () => {
+  const withBill: SearchHit = {
+    ...hit,
+    _source: {
+      ...hit._source,
+      bill: {
+        fields: [{ name: 'subtotal', value: '11700', raw: '117,00', page: 2, confirmed: true }],
+        checks: [{ name: 'total', ok: true }],
+      },
+    },
+  };
+  answer([withBill]);
+  render(<App />);
+  search('harbour');
+
+  fireEvent.click(await screen.findByRole('link', { name: 'Subtotal 117,00 €' }));
+
+  expect(await screen.findByRole('dialog', { name: 'report.pdf' })).toBeTruthy();
+  expect(shown?.terms).toEqual(['117,00']);
+  expect(shown?.entireWord).toBe(false);
+  expect(shown?.initialPage).toBe(2);
+});
+
+it('shows an unconfirmed bill value as something to review, not as a link', async () => {
+  const withBill: SearchHit = {
+    ...hit,
+    _source: {
+      ...hit._source,
+      bill: {
+        fields: [{ name: 'issued', value: '2026-09-25', raw: '25/09/2026', page: 1, confirmed: false }],
+        checks: [],
+      },
+    },
+  };
+  answer([withBill]);
+  render(<App />);
+  search('harbour');
+
+  expect(await screen.findByText('25/09/2026')).toBeTruthy();
+  expect(screen.getByText('To review')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Issued 25/09/2026' })).toBeNull();
 });
 
 it('closes the viewer when it asks to', async () => {
