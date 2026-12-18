@@ -11,6 +11,7 @@ import { Logger, NotFoundException } from '@nestjs/common';
 import { ApiResponse, Client, errors } from '@opensearch-project/opensearch';
 import { createHash } from 'node:crypto';
 import {
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -75,6 +76,19 @@ describe('SearchService', () => {
     await files.clear();
   });
   afterAll(() => rmSync(dir, { recursive: true }));
+
+  const withinASecond = <T>(promise: Promise<T>): Promise<T> => {
+    let timer!: ReturnType<typeof setTimeout>;
+    return Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('the operation waited for the reading')),
+          1000,
+        );
+      }),
+    ]).finally(() => clearTimeout(timer));
+  };
 
   it('asks for the documents holding all the words, in any field, with one highlighted fragment each', () => {
     const hits = [{ _id: 'harbour' }];
@@ -159,18 +173,23 @@ describe('SearchService', () => {
     );
   });
 
-  it("asks Tesseract about the stored file, and indexes the text it reads as the pipeline would, capped at the pipeline's 100,000 characters", async () => {
-    ocr.read.mockResolvedValue({ text: 'a quokka'.padEnd(100_001, '.') });
+  it("reads the upload from a temporary file, then indexes the text it reads as the pipeline would, capped at the pipeline's 100,000 characters", async () => {
     const photo = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    let readPath = '';
+    ocr.read.mockImplementation((path: string) => {
+      readPath = path;
+      expect(readFileSync(path)).toEqual(photo);
+      expect(stored()).toEqual([]);
+      return Promise.resolve({ text: 'a quokka'.padEnd(100_001, '.') });
+    });
 
     await service.index(
       { id: 'scan' },
       { buffer: photo, originalname: 'quay.jpg' },
     );
-    expect(ocr.read).toHaveBeenCalledWith(
-      files.path('scan', sha256(photo)),
-      'image/jpeg',
-    );
+    expect(ocr.read).toHaveBeenCalledWith(readPath, 'image/jpeg');
+    expect(readPath).not.toBe(files.path('scan', sha256(photo)));
+    expect(existsSync(readPath)).toBe(false);
     const [[{ body }]] = client.index.mock.calls as [
       [{ body: { attachment?: object; data?: string; original: object } }],
     ];
@@ -407,6 +426,133 @@ describe('SearchService', () => {
     await indexing;
     expect(client.index).toHaveBeenCalledTimes(1);
     expect(stored()).toEqual([`${sha256('harbour')}-${sha256('%PDF-')}`]);
+  });
+
+  it('answers a delete for another document while a scan is being read', async () => {
+    let finishRead!: () => void;
+    let readStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      readStarted = resolve;
+    });
+    ocr.read.mockImplementation(() => {
+      readStarted();
+      return new Promise((resolve) => {
+        finishRead = () => resolve({ text: 'a quokka' });
+      });
+    });
+    client.delete.mockResolvedValue({ statusCode: 200, body: {} });
+
+    const indexing = service.index({ id: 'scan' }, upload('%PDF- scan'));
+    await started;
+    await withinASecond(service.deleteDocument('other'));
+
+    expect(client.delete).toHaveBeenCalledTimes(1);
+    expect(client.index).not.toHaveBeenCalled();
+
+    finishRead();
+    await indexing;
+    expect(client.index).toHaveBeenCalledTimes(1);
+    expect(stored()).toEqual([`${sha256('scan')}-${sha256('%PDF- scan')}`]);
+  });
+
+  it('waits for the upload of an id before deleting that id', async () => {
+    let finishRead!: () => void;
+    let readStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      readStarted = resolve;
+    });
+    ocr.read.mockImplementation(() => {
+      readStarted();
+      return new Promise((resolve) => {
+        finishRead = () => resolve({ text: 'a quokka' });
+      });
+    });
+    client.delete.mockResolvedValue({ statusCode: 200, body: {} });
+
+    const indexing = service.index({ id: 'scan' }, upload('%PDF- scan'));
+    await started;
+    const deleting = service.deleteDocument('scan');
+    await Bun.sleep(10);
+    expect(client.delete).not.toHaveBeenCalled();
+
+    finishRead();
+    await Promise.all([indexing, deleting]);
+    expect(client.index).toHaveBeenCalledTimes(1);
+    expect(client.delete).toHaveBeenCalledTimes(1);
+    expect(client.index.mock.invocationCallOrder[0]).toBeLessThan(
+      client.delete.mock.invocationCallOrder[0],
+    );
+    expect(stored()).toEqual([]);
+  });
+
+  it('drops the index while a scan is being read', async () => {
+    let finishRead!: () => void;
+    let readStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      readStarted = resolve;
+    });
+    ocr.read.mockImplementation(() => {
+      readStarted();
+      return new Promise((resolve) => {
+        finishRead = () => resolve({ text: 'a quokka' });
+      });
+    });
+    client.indices.delete.mockResolvedValue({ body: { acknowledged: true } });
+
+    const indexing = service.index({ id: 'scan' }, upload('%PDF- scan'));
+    await started;
+    const dropping = service.deleteIndex();
+    await withinASecond(dropping);
+    expect(client.indices.delete).toHaveBeenCalledTimes(1);
+
+    finishRead();
+    await Promise.all([indexing, dropping]);
+    expect(client.index).toHaveBeenCalledTimes(1);
+    expect(client.indices.delete.mock.invocationCallOrder[0]).toBeLessThan(
+      client.index.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('reads uploads of the same id one after the other, in the order they came', async () => {
+    let finishFirst!: () => void;
+    let firstStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    let reads = 0;
+    ocr.read.mockImplementation(() => {
+      if (reads++ === 0) {
+        firstStarted();
+        return new Promise((resolve) => {
+          finishFirst = () => resolve({ text: 'a quokka' });
+        });
+      }
+      return Promise.resolve({ text: 'a pangolin' });
+    });
+
+    const first = service.index({ id: 'scan' }, upload('%PDF- first'));
+    await started;
+    const second = service.index({ id: 'scan' }, upload('%PDF- second'));
+    await Bun.sleep(10);
+    expect(ocr.read).toHaveBeenCalledTimes(1);
+
+    finishFirst();
+    await Promise.all([first, second]);
+    expect(ocr.read).toHaveBeenCalledTimes(2);
+    expect(stored()).toEqual([`${sha256('scan')}-${sha256('%PDF- second')}`]);
+  });
+
+  it('lets a later upload of the same id run after one fails', async () => {
+    client.index.mockRejectedValueOnce(new Error('OpenSearch is down'));
+
+    await Promise.resolve(
+      expect(
+        service.index({ id: 'scan' }, upload('%PDF- first')),
+      ).rejects.toThrow('OpenSearch is down'),
+    );
+    await service.index({ id: 'scan' }, upload('%PDF- second'));
+    expect(client.index).toHaveBeenCalledTimes(2);
+    expect(stored()).toEqual([`${sha256('scan')}-${sha256('%PDF- second')}`]);
   });
 
   it("gives the original name and the path of a document's file", async () => {
