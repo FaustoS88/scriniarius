@@ -1,0 +1,54 @@
+import { afterEach, expect, it, spyOn } from 'bun:test';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import App from './App';
+import type { BillReviewReport } from './billReview';
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, '', '/');
+});
+
+const report: BillReviewReport = {
+  todo: [
+    {
+      id: 'due-a',
+      text: 'This bill is due on 30/09/2026.',
+      evidence: [
+        { documentId: 'a', title: 'a.pdf', page: 1, quote: '30/09/2026' },
+      ],
+    },
+  ],
+  changed: [],
+  doesNotAddUp: [],
+};
+
+it('shows the bill review after a bill has been uploaded', async () => {
+  const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (
+    url: string,
+    init?: RequestInit,
+  ) => {
+    if (init?.method === 'POST' && url.endsWith('/search/index')) {
+      return new Response(JSON.stringify({ indexed: 'a' }), { status: 201 });
+    }
+    if (url.endsWith('/bill-review')) {
+      return new Response(JSON.stringify(report), { status: 200 });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  }) as unknown as typeof fetch);
+  const { container } = render(<App />);
+  const file = new File(['%PDF-1.4 bill'], 'bill.pdf', {
+    type: 'application/pdf',
+  });
+
+  fireEvent.change(container.querySelector('input[type=file]')!, {
+    target: { files: [file] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+
+  expect(await screen.findByText(report.todo[0].text)).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Bill review' })).toBeTruthy();
+  expect(fetchSpy).toHaveBeenCalledWith(
+    'http://localhost:3000/bill-review',
+    expect.objectContaining({ credentials: 'include' }),
+  );
+});

@@ -76,7 +76,7 @@ afterEach(() => {
   dispatched = [];
 });
 
-it('sets the page it is given and searches for the value on pagesinit', async () => {
+it('sets the page it is given and searches for its value when the viewer is ready', async () => {
   fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(new Response('pdf'));
 
   render(

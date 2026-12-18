@@ -11,7 +11,11 @@ export type BillFieldName =
   | 'tax'
   | 'taxRate'
   | 'total'
-  | 'consumption';
+  | 'consumption'
+  | 'supplier'
+  | 'energyPriceP1'
+  | 'energyPriceP2'
+  | 'energyPriceP3';
 
 export interface BillField {
   name: BillFieldName;
@@ -27,6 +31,8 @@ export interface BillField {
 export interface BillCheck {
   name: 'total' | 'tax' | 'detail' | 'consumption';
   ok: boolean;
+  // What the check computed: integer cents for total, tax and detail; thousandths of a kWh for consumption
+  calculated?: string;
 }
 
 export interface BillReading {
@@ -47,6 +53,10 @@ const ANCHORS: Record<BillFieldName, RegExp> = {
   taxRate: /\biva\b|impuestos/i,
   total: /importe factura|total a pagar|total factura|total importe factura/i,
   consumption: /consumo total/i,
+  supplier: /NOBE SOLUCIONES|DIGI Spain Telecom/i,
+  energyPriceP1: /término de energía activa/i,
+  energyPriceP2: /término de energía activa/i,
+  energyPriceP3: /término de energía activa/i,
 };
 
 interface Found {
@@ -111,6 +121,22 @@ function field(
   return { name, value, raw, page: found.page, confirmed: false };
 }
 
+// The amount at the end of a detail line. Walking back from the euro sign is linear, where
+// an unanchored regular expression could retry inside a long run of digits.
+function trailingAmount(line: string): string | undefined {
+  const trimmed = line.trimEnd();
+  if (!trimmed.endsWith('€')) return undefined;
+  let i = trimmed.length - 2;
+  while (i >= 0 && (trimmed[i] === ' ' || trimmed[i] === '\t')) i--;
+  if (i < 0 || !/\d/.test(trimmed[i])) return undefined;
+  const end = i + 1;
+  while (i >= 0 && /[\d.,]/.test(trimmed[i])) i--;
+  let start = i + 1;
+  if (i >= 0 && trimmed[i] === '-') start = i;
+  const token = trimmed.slice(start, end);
+  return /^-?\d[\d.,]*$/.test(token) ? token : undefined;
+}
+
 // The amounts of the detail lines, when the bill prints such a detail.
 function detailCents(pages: string[]): number | undefined {
   const text = pages.join('\n');
@@ -122,9 +148,9 @@ function detailCents(pages: string[]): number | undefined {
     let count = 0;
     for (const line of text.slice(start, end).split('\n')) {
       if (!line.includes('€/') && !line.includes('%')) continue;
-      const m = /(-?\d[\d.,]*)\s*€\s*$/.exec(line.trimEnd());
-      if (!m) continue;
-      const v = cents(m[1]);
+      const token = trailingAmount(line);
+      if (!token) continue;
+      const v = cents(token);
       if (v !== undefined) {
         sum += v;
         count++;
@@ -166,6 +192,36 @@ function consumptionLines(
   return count ? { sum, count } : undefined;
 }
 
+// The last energy-term price printed for each toll period; a bill that changes its prices
+// prints the old rate and then the new one.
+function energyPrices(pages: string[]): BillField[] {
+  const last: Record<string, { raw: string; page: number }> = {};
+  pages.forEach((text, i) => {
+    for (const line of text.split('\n')) {
+      const m =
+        /Término de Energía Activa: P([123])\s+-?[\d.,]+\s*kWh\s+([\d.,]+)\s*€\/kWh/.exec(
+          line.replace(/\s+/g, ' '),
+        );
+      if (m) last[m[1]] = { raw: m[2].trim(), page: i + 1 };
+    }
+  });
+  const fields: BillField[] = [];
+  for (const p of ['1', '2', '3']) {
+    const found = last[p];
+    if (!found) continue;
+    const value = numberValue(found.raw);
+    if (value === undefined) continue;
+    fields.push({
+      name: `energyPriceP${p}` as BillFieldName,
+      value: String(value),
+      raw: found.raw,
+      page: found.page,
+      confirmed: false,
+    });
+  }
+  return fields;
+}
+
 // Returns the bill's readable values with their page and arithmetic checks. `otherText` is the
 // independent text of a second reader, if there is one.
 export function readBill(
@@ -184,8 +240,8 @@ export function readBill(
     field(
       pages,
       'invoice',
-      [/N[º°] Factura:\s+([A-Z0-9-]+)/i, /Número:\s+([A-Z0-9-]+)/i],
-      (raw) => raw.toUpperCase(),
+      [/N[º°] Factura:\s+([A-Z0-9._/-]+)/i, /Número:\s+([A-Z0-9._/-]+)/i],
+      (raw) => raw.toUpperCase().replace(/[.,;:]+$/, ''),
     ),
   );
   add(
@@ -252,7 +308,7 @@ export function readBill(
       'total',
       [
         /IMPORTE FACTURA:\s+([\d.,]+)\s*€/i,
-        /Total a pagar \(Impuestos incluidos\):\s*([\d.,\s]+?)\s*€/i,
+        /Total a pagar \(Impuestos incluidos\):[ \t]*([0-9][0-9.,]*(?:[ \t]+[0-9][0-9.,]*)*)[ \t]*€/i,
         /TOTAL FACTURA \(imp\. incl\.\)\s+([\d.,]+)\s*€/i,
         /TOTAL IMPORTE FACTURA\s+([\d.,]+)\s*€/i,
       ],
@@ -292,6 +348,16 @@ export function readBill(
     ),
   );
 
+  add(
+    field(
+      pages,
+      'supplier',
+      [/(NOBE SOLUCIONES Y ENERG[IÍ]A)/i, /(DIGI\s+Spain\s+Telecom)/i],
+      (raw) => (raw.toLowerCase().includes('digi') ? 'DIGI' : 'NOBE'),
+    ),
+  );
+  fields.push(...energyPrices(pages));
+
   if (!fields.some((f) => f.name === 'total')) return undefined;
 
   const byName = (name: BillFieldName) => fields.find((f) => f.name === name);
@@ -307,8 +373,9 @@ export function readBill(
     Number.isFinite(subtotal) &&
     Number.isFinite(tax)
   ) {
-    const ok = subtotal + tax === total;
-    checks.push({ name: 'total', ok });
+    const calculated = subtotal + tax;
+    const ok = calculated === total;
+    checks.push({ name: 'total', ok, calculated: String(calculated) });
     if (ok) {
       for (const f of fields)
         if (['total', 'subtotal', 'tax'].includes(f.name)) f.confirmed = true;
@@ -320,8 +387,9 @@ export function readBill(
     Number.isFinite(taxRate)
   ) {
     // A printed base is rounded; a bill that takes VAT from the gross can differ by one cent.
-    const ok = Math.abs(Math.round((subtotal * taxRate) / 100) - tax) <= 1;
-    checks.push({ name: 'tax', ok });
+    const calculated = Math.round((subtotal * taxRate) / 100);
+    const ok = Math.abs(calculated - tax) <= 1;
+    checks.push({ name: 'tax', ok, calculated: String(calculated) });
     if (ok)
       for (const f of fields)
         if (['tax', 'taxRate'].includes(f.name)) f.confirmed = true;
@@ -329,7 +397,7 @@ export function readBill(
   const detail = detailCents(pages);
   if (detail !== undefined && Number.isFinite(subtotal)) {
     const ok = detail === subtotal;
-    checks.push({ name: 'detail', ok });
+    checks.push({ name: 'detail', ok, calculated: String(detail) });
     if (ok) {
       const f = byName('subtotal');
       if (f) f.confirmed = true;
@@ -339,7 +407,11 @@ export function readBill(
   if (used !== undefined && Number.isFinite(consumption)) {
     const ok =
       Math.abs(used.sum - Math.round(consumption * 1000)) <= used.count / 2;
-    checks.push({ name: 'consumption', ok });
+    checks.push({
+      name: 'consumption',
+      ok,
+      calculated: String(used.sum),
+    });
     const f = byName('consumption');
     if (ok && f) f.confirmed = true;
   }
@@ -355,9 +427,11 @@ export function readBill(
           ? '\\s*%'
           : f.name === 'consumption'
             ? '\\s*kwh'
-            : money
-              ? '\\s*€'
-              : '';
+            : f.name.startsWith('energyPrice')
+              ? '\\s*€/kwh'
+              : money
+                ? '\\s*€'
+                : '';
       const escaped = f.raw
         .trim()
         .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -368,6 +442,9 @@ export function readBill(
         'taxRate',
         'total',
         'consumption',
+        'energyPriceP1',
+        'energyPriceP2',
+        'energyPriceP3',
       ].includes(f.name);
       const date = ['issued', 'due', 'periodStart', 'periodEnd'].includes(
         f.name,
@@ -376,12 +453,12 @@ export function readBill(
         ? '(?<![\\d.,+\\-])'
         : date
           ? '(?<![\\d/])'
-          : '(?<![A-Za-z0-9-])';
+          : '(?<![A-Za-z0-9._/-])';
       const end = numeric
         ? '(?![\\d.,+\\-])'
         : date
           ? '(?![\\d/])'
-          : '(?![A-Za-z0-9-])';
+          : '(?![A-Za-z0-9._/-])';
       if (new RegExp(`${start}${escaped}${end}${suffix}`, 'i').test(other))
         f.confirmed = true;
     }

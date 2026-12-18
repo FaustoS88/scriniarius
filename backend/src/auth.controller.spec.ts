@@ -27,6 +27,7 @@ describe('AuthController and AuthGuard', () => {
     original: mock(),
     view: mock(),
     deleteDocument: mock(),
+    billDocuments: mock(),
   };
   let app: INestApplication<App>;
   let session = '';
@@ -41,6 +42,7 @@ describe('AuthController and AuthGuard', () => {
       [http().get('/documents/harbour/file'), 404],
       [http().get('/documents/harbour/view'), 404],
       [http().delete('/documents/harbour'), 200],
+      [http().get('/bill-review'), 200],
     ] as const;
 
   // The page's address is fixed here, whatever the developer exports
@@ -73,6 +75,7 @@ describe('AuthController and AuthGuard', () => {
     service.original.mockRejectedValue(new NotFoundException());
     service.view.mockRejectedValue(new NotFoundException());
     service.deleteDocument.mockResolvedValue({ deleted: 'harbour' });
+    service.billDocuments.mockResolvedValue([]);
   });
 
   it('answers 401 on every document route without the cookie, and serves it with the cookie', async () => {

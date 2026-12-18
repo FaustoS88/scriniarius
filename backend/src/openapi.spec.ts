@@ -38,7 +38,7 @@ describe('OpenAPI', () => {
     expect(res.text).toContain('swagger-ui');
   });
 
-  it('describes the two sign-in routes and the six document routes, and nothing else', () => {
+  it('describes the sign-in routes, the document routes and the bill review, and nothing else', () => {
     expect(
       Object.entries(doc.paths).map(
         ([path, ops]) => `${Object.keys(ops).sort().join(',')} ${path}`,
@@ -51,6 +51,7 @@ describe('OpenAPI', () => {
       'get /documents/{id}/file',
       'get /documents/{id}/view',
       'delete /documents/{id}',
+      'get /bill-review',
     ]);
   });
 
@@ -147,6 +148,13 @@ describe('OpenAPI', () => {
       '401',
       '403',
       '404',
+      '429',
+      '500',
+    ]);
+    expect(answers(doc.paths['/bill-review'].get)).toEqual([
+      '200',
+      '401',
+      '403',
       '429',
       '500',
     ]);

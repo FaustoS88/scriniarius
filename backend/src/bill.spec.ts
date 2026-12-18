@@ -2,7 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { fieldValue, readBill } from './bill';
 
 const electricity = [
-  `DATOS DE LA FACTURA DE ELECTRICIDAD
+  `NOBE SOLUCIONES Y ENERGIA, S.L.U.
+DATOS DE LA FACTURA DE ELECTRICIDAD
 IMPORTE FACTURA: 121,00 €
 Nº Factura: 260000001
 Fecha emisión factura: 25/09/2026
@@ -14,6 +15,7 @@ Cargo de prueba: P1 100,000 kWh 0,450000 €/kWh 45,00 €
 Otro cargo: P2 100,000 kWh 0,450000 €/kWh 45,00 €
 Término de Energía Activa: P1 60,000 kWh 0,100000 €/kWh 6,00 €
 Término de Energía Activa: P2 40,000 kWh 0,100000 €/kWh 4,00 €
+Término de Energía Activa: P3 0,000 kWh 0,150000 €/kWh 0,00 €
 Base imponible 100,00 €
 IVA (21%) 21,00 €`,
 ];
@@ -51,14 +53,23 @@ describe('readBill', () => {
     expect(fieldValue(bill, 'taxRate')?.value).toBe('21');
     expect(fieldValue(bill, 'total')?.value).toBe('12100');
     expect(fieldValue(bill, 'consumption')?.value).toBe('100');
+    expect(fieldValue(bill, 'supplier')).toMatchObject({
+      value: 'NOBE',
+      page: 1,
+    });
+    expect(fieldValue(bill, 'energyPriceP1')).toMatchObject({
+      value: '0.1',
+      page: 2,
+    });
+    expect(fieldValue(bill, 'energyPriceP3')?.value).toBe('0.15');
     expect(fieldValue(bill, 'total')?.confirmed).toBe(true);
     expect(fieldValue(bill, 'subtotal')?.confirmed).toBe(true);
     expect(fieldValue(bill, 'tax')?.confirmed).toBe(true);
     expect(bill.checks).toEqual([
-      { name: 'total', ok: true },
-      { name: 'tax', ok: true },
-      { name: 'detail', ok: true },
-      { name: 'consumption', ok: true },
+      { name: 'total', ok: true, calculated: '12100' },
+      { name: 'tax', ok: true, calculated: '2100' },
+      { name: 'detail', ok: true, calculated: '10000' },
+      { name: 'consumption', ok: true, calculated: '100000' },
     ]);
   });
 
@@ -72,9 +83,9 @@ describe('readBill', () => {
     });
     expect(fieldValue(bill, 'tax')?.value).toBe('210');
     expect(bill.checks).toEqual([
-      { name: 'total', ok: true },
-      { name: 'tax', ok: true },
-      { name: 'detail', ok: true },
+      { name: 'total', ok: true, calculated: '1210' },
+      { name: 'tax', ok: true, calculated: '210' },
+      { name: 'detail', ok: true, calculated: '1000' },
     ]);
   });
 
@@ -114,6 +125,7 @@ describe('readBill', () => {
     expect(bill.checks.find((check) => check.name === 'tax')).toEqual({
       name: 'tax',
       ok: false,
+      calculated: '2500',
     });
   });
 
@@ -193,6 +205,18 @@ describe('readBill', () => {
     });
   });
 
+  it('keeps the punctuation of an invoice number', () => {
+    const slash = electricity.map((page) =>
+      page.replace('Nº Factura: 260000001', 'Nº Factura: 2026/123'),
+    );
+    const dot = electricity.map((page) =>
+      page.replace('Nº Factura: 260000001', 'Nº Factura: ABC.123'),
+    );
+
+    expect(fieldValue(readBill(slash)!, 'invoice')?.value).toBe('2026/123');
+    expect(fieldValue(readBill(dot)!, 'invoice')?.value).toBe('ABC.123');
+  });
+
   it('does not confirm a total that does not add up', () => {
     const broken = electricity.map((page) =>
       page.replace('121,00 €', '122,00 €'),
@@ -203,6 +227,7 @@ describe('readBill', () => {
     expect(bill.checks.find((check) => check.name === 'total')).toEqual({
       name: 'total',
       ok: false,
+      calculated: '12100',
     });
     expect(fieldValue(bill, 'subtotal')?.confirmed).toBe(true);
   });
@@ -215,6 +240,7 @@ describe('readBill', () => {
     expect(bill.checks.find((check) => check.name === 'detail')).toEqual({
       name: 'detail',
       ok: false,
+      calculated: '10100',
     });
   });
 
@@ -231,6 +257,7 @@ describe('readBill', () => {
     expect(bill.checks.find((check) => check.name === 'consumption')).toEqual({
       name: 'consumption',
       ok: false,
+      calculated: '100000',
     });
     expect(fieldValue(bill, 'consumption')?.confirmed).toBe(false);
   });

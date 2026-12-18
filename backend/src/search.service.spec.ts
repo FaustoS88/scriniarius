@@ -146,6 +146,27 @@ describe('SearchService', () => {
     },
   );
 
+  it('lists every document with its bill reading and without its text', async () => {
+    const bill = { fields: [], checks: [] };
+    client.search.mockResolvedValue({
+      body: {
+        hits: { hits: [{ _id: 'a/b', _source: { title: 'a.pdf', bill } }] },
+      },
+    });
+
+    const docs = await service.billDocuments();
+    expect(docs).toEqual([{ id: 'a/b', title: 'a.pdf', bill }]);
+    expect(client.search).toHaveBeenCalledWith({
+      index: 'documents',
+      ignore_unavailable: true,
+      size: 10_000,
+      body: {
+        query: { match_all: {} },
+        _source: ['title', 'bill'],
+      },
+    });
+  });
+
   it('lets an OpenSearch failure reach the caller instead of answering no hits', () => {
     client.search.mockRejectedValue(new Error('connection refused'));
 
@@ -239,7 +260,9 @@ IVA (21%) 21,00 €`,
 
     await service.index({ id: 'bill' }, upload('%PDF-', 'bill.pdf'));
 
-    expect(ocr.pages).toHaveBeenCalledWith(files.path('bill', sha256('%PDF-')));
+    const [pagesPath] = ocr.pages.mock.calls[0] as [string];
+    expect(pagesPath).toContain('scriniarius-ocr-');
+    expect(existsSync(pagesPath)).toBe(false);
     expect(client.get).toHaveBeenCalledWith({
       index: 'documents',
       id: 'bill',
@@ -261,7 +284,7 @@ IVA (21%) 21,00 €`,
                 page: number;
                 confirmed: boolean;
               }[];
-              checks: { name: string; ok: boolean }[];
+              checks: { name: string; ok: boolean; calculated: string }[];
             };
           };
         },
@@ -273,10 +296,10 @@ IVA (21%) 21,00 €`,
     expect(call.body.title).toBe('bill.pdf');
     expect(call.body.attachment.content).toContain('DETALLE DE LA FACTURA');
     expect(call.body.bill.checks).toEqual([
-      { name: 'total', ok: true },
-      { name: 'tax', ok: true },
-      { name: 'detail', ok: true },
-      { name: 'consumption', ok: true },
+      { name: 'total', ok: true, calculated: '12100' },
+      { name: 'tax', ok: true, calculated: '2100' },
+      { name: 'detail', ok: true, calculated: '10000' },
+      { name: 'consumption', ok: true, calculated: '100000' },
     ]);
     expect(
       call.body.bill.fields.find((field) => field.name === 'issued'),
@@ -638,6 +661,32 @@ IVA (21%) 21,00 €`,
     await indexing;
     expect(client.index).toHaveBeenCalledTimes(1);
     expect(stored()).toEqual([`${sha256('scan')}-${sha256('%PDF- scan')}`]);
+  });
+
+  it('reads the pages of a text PDF before taking the write queue', async () => {
+    let finishPages!: () => void;
+    let pagesStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      pagesStarted = resolve;
+    });
+    ocr.pages.mockImplementation(() => {
+      pagesStarted();
+      return new Promise((resolve) => {
+        finishPages = () => resolve([]);
+      });
+    });
+    client.delete.mockResolvedValue({ statusCode: 200, body: {} });
+
+    const indexing = service.index({ id: 'bill' }, upload('%PDF-', 'bill.pdf'));
+    await started;
+    await withinASecond(service.deleteDocument('other'));
+
+    expect(client.delete).toHaveBeenCalledTimes(1);
+    expect(client.index).not.toHaveBeenCalled();
+
+    finishPages();
+    await indexing;
+    expect(client.index).toHaveBeenCalledTimes(1);
   });
 
   it('waits for the upload of an id before deleting that id', async () => {
