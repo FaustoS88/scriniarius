@@ -221,6 +221,28 @@ describe('SearchService', () => {
     warn.mockRestore();
   });
 
+  it('indexes the file through the pipeline when the OCR temporary directory cannot be made, and logs why', async () => {
+    const warn = spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const temporary = process.env.TMPDIR;
+    process.env.TMPDIR = join(dir, 'missing');
+    try {
+      await service.index({ id: 'scan' }, upload('%PDF- scanned'));
+    } finally {
+      if (temporary === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = temporary;
+    }
+    const [[{ body }]] = client.index.mock.calls as [
+      [{ body: { attachment?: object; data?: string } }],
+    ];
+    expect(body.data).toBe(Buffer.from('%PDF- scanned').toString('base64'));
+    expect(body.attachment).toBeUndefined();
+    expect(ocr.read).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('OCR could not read scan:'),
+    );
+    warn.mockRestore();
+  });
+
   it('keeps the copy for the viewer beside the file and records its SHA-256', async () => {
     const view = Buffer.from('%PDF- the text over the scan');
     ocr.read.mockResolvedValue({ text: 'a quokka', view });
@@ -540,6 +562,60 @@ describe('SearchService', () => {
     await Promise.all([first, second]);
     expect(ocr.read).toHaveBeenCalledTimes(2);
     expect(stored()).toEqual([`${sha256('scan')}-${sha256('%PDF- second')}`]);
+  });
+
+  it('lets a write waiting behind the dropped upload index after the drop', async () => {
+    let finishRead!: () => void;
+    let readStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      readStarted = resolve;
+    });
+    ocr.read.mockImplementation(() => {
+      readStarted();
+      return new Promise((resolve) => {
+        finishRead = () => resolve({ text: 'a quokka' });
+      });
+    });
+    client.indices.delete.mockResolvedValue({ body: { acknowledged: true } });
+
+    const uploading = service.index({ id: 'scan' }, upload('%PDF- scan'));
+    await started;
+    const writing = service.index({ id: 'scan', body: 'a note' });
+    const dropping = service.deleteIndex();
+    await withinASecond(dropping);
+    expect(client.index).not.toHaveBeenCalled();
+
+    finishRead();
+    await Promise.all([uploading, writing]);
+    expect(client.index).toHaveBeenCalledTimes(2);
+    expect(client.indices.delete.mock.invocationCallOrder[0]).toBeLessThan(
+      client.index.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('reads uploads of different ids one after the other', async () => {
+    let finishRead!: () => void;
+    let readStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      readStarted = resolve;
+    });
+    ocr.read.mockImplementationOnce(() => {
+      readStarted();
+      return new Promise((resolve) => {
+        finishRead = () => resolve({ text: 'a quokka' });
+      });
+    });
+
+    const first = service.index({ id: 'scan' }, upload('%PDF- first'));
+    await started;
+    const second = service.index({ id: 'other' }, upload('%PDF- second'));
+    await Bun.sleep(10);
+    expect(ocr.read).toHaveBeenCalledTimes(1);
+
+    finishRead();
+    await Promise.all([first, second]);
+    expect(ocr.read).toHaveBeenCalledTimes(2);
+    expect(stored()).toHaveLength(2);
   });
 
   it('lets a later upload of the same id run after one fails', async () => {
