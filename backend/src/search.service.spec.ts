@@ -937,6 +937,28 @@ IVA (21%) 21,00 €`,
     );
   });
 
+  it('says the document has changed when the new file has no viewer copy', async () => {
+    const original = Buffer.from('%PDF- digital');
+    await files.store('scan', original);
+    client.get.mockResolvedValue({
+      body: {
+        found: true,
+        _source: { original: { name: 'scan.pdf', sha256: sha256(original) } },
+      },
+    });
+
+    expect(
+      await service
+        .view('scan', sha256('the scan'))
+        .catch((error: unknown) => error),
+    ).toBeInstanceOf(ConflictException);
+    expect(
+      await service
+        .view('scan', sha256(original))
+        .catch((error: unknown) => error),
+    ).toBeInstanceOf(NotFoundException);
+  });
+
   it.each([
     ['there is no such document', { found: false }],
     ['the document has no file', { found: true, _source: {} }],

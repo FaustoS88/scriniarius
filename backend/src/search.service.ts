@@ -304,13 +304,18 @@ export class SearchService {
         }
       | undefined;
     const file = source?.[field];
-    // The hash comes from the index: only a SHA-256 names a file
-    if (!file || !/^[0-9a-f]{64}$/.test(file.sha256))
-      throw new NotFoundException();
-    if (sha256 !== undefined && source?.original?.sha256 !== sha256)
+    // An outdated hash answers 409 even when the new version has no viewer copy
+    if (
+      sha256 !== undefined &&
+      (source?.original ?? file) &&
+      source?.original?.sha256 !== sha256
+    )
       throw new ConflictException(
         'The document has changed since this review. Search again.',
       );
+    // The hash comes from the index: only a SHA-256 names a file
+    if (!file || !/^[0-9a-f]{64}$/.test(file.sha256))
+      throw new NotFoundException();
     const path = this.files.path(id, file.sha256);
     if (!(await Bun.file(path).exists())) throw new NotFoundException();
     return { ...file, path };
