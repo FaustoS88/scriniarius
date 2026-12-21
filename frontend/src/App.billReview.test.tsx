@@ -100,3 +100,35 @@ it('opens the bill review from its button without uploading again', async () => 
   expect(await screen.findByText(report.todo[0].text)).toBeTruthy();
   expect(window.location.search).toBe('?review=1');
 });
+
+it('keeps the bill review through an expired session and closes it on sign out', async () => {
+  let expired = true;
+  spyOn(globalThis, 'fetch').mockImplementation((async (url: string) => {
+    if (url.endsWith('/auth/login')) {
+      expired = false;
+      return new Response(null, { status: 204 });
+    }
+    if (url.endsWith('/auth/logout')) return new Response(null, { status: 204 });
+    if (url.endsWith('/bill-review')) {
+      return expired
+        ? new Response(null, { status: 401 })
+        : new Response(JSON.stringify(report), { status: 200 });
+    }
+    throw new Error(`unexpected request: ${url}`);
+  }) as unknown as typeof fetch);
+  window.history.replaceState(null, '', '/?review=1');
+  render(<App />);
+
+  fireEvent.change(await screen.findByLabelText('Password'), {
+    target: { value: 'secret' },
+  });
+  expect(screen.queryByRole('heading', { name: 'Bill review' })).toBeNull();
+  expect(window.location.search).toBe('?review=1');
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  expect(await screen.findByText(report.todo[0].text)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  expect(await screen.findByLabelText('Password')).toBeTruthy();
+  expect(window.location.search).toBe('');
+});

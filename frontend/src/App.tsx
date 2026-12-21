@@ -73,10 +73,10 @@ function App() {
     () => new URLSearchParams(window.location.search).get('review') === '1',
   );
   const [billReviewVersion, setBillReviewVersion] = useState(0);
+  // An expired session keeps the review open, so signing in again lands on it; signing out closes it
   const onSignedOut = useCallback(() => {
     setSignedOut(true);
     setViewing(null);
-    setShowBillReview(false);
   }, []);
   const closeViewer = useCallback(() => setViewing(null), []);
   const { results, error, loading, answeredQuery } = useSearch(query, session, onSignedOut);
@@ -168,6 +168,7 @@ function App() {
       if (!res.ok) throw new Error(await errorMessage(res));
       setSignOutError(null);
       onSignedOut();
+      setShowBillReview(false);
     } catch (err: unknown) {
       setSignOutError(`Sign out failed: ${err instanceof Error ? err.message : String(err)}`);
     }
