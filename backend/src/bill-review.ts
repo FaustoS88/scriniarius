@@ -11,6 +11,7 @@ export interface BillReviewDocument {
   id: string;
   title?: string;
   bill?: BillReading;
+  sha256?: string;
 }
 
 export interface BillReviewEvidence {
@@ -18,6 +19,7 @@ export interface BillReviewEvidence {
   title: string;
   page: number;
   quote: string;
+  sha256?: string;
 }
 
 export interface BillReviewItem {
@@ -49,6 +51,7 @@ function evidence(
     title: doc.title ?? 'Untitled',
     page: field.page,
     quote: field.raw,
+    ...(doc.sha256 ? { sha256: doc.sha256 } : {}),
   };
 }
 

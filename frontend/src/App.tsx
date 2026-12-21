@@ -1,4 +1,11 @@
-import { Suspense, lazy, useCallback, useState, type MouseEvent } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useState,
+  type MouseEvent,
+} from 'react';
 import './App.css';
 import { API_URL, apiFetch, errorMessage } from './api';
 import { useSearch, type SearchHit } from './useSearch';
@@ -9,7 +16,7 @@ import ViewerBoundary from './components/ViewerBoundary';
 import { BillFields } from './components/BillFields';
 import { BillReviewPanel } from './components/BillReviewPanel';
 import type { BillField } from './bill';
-import type { BillReviewEvidence } from './billReview';
+import { withFileVersion, type BillReviewEvidence } from './billReview';
 
 // PDF.js and its styles are downloaded only when a result opens
 const Viewer = lazy(() => import('./components/Viewer'));
@@ -62,16 +69,28 @@ function App() {
   const [signedOut, setSignedOut] = useState(false);
   const [session, setSession] = useState(0);
   const [viewing, setViewing] = useState<Viewing | null>(null);
-  const [showBillReview, setShowBillReview] = useState(false);
+  const [showBillReview, setShowBillReview] = useState(
+    () => new URLSearchParams(window.location.search).get('review') === '1',
+  );
   const [billReviewVersion, setBillReviewVersion] = useState(0);
+  // An expired session keeps the review open, so signing in again lands on it; signing out closes it
   const onSignedOut = useCallback(() => {
     setSignedOut(true);
     setViewing(null);
-    setShowBillReview(false);
   }, []);
   const closeViewer = useCallback(() => setViewing(null), []);
   const { results, error, loading, answeredQuery } = useSearch(query, session, onSignedOut);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+
+  // The review has an address, so a reload lands on it again.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (showBillReview) url.searchParams.set('review', '1');
+    else url.searchParams.delete('review');
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`)
+      window.history.replaceState(null, '', next);
+  }, [showBillReview]);
 
   // A plain click opens the viewer; a modifier or a middle click still opens the file in a new tab
   const openViewer = (event: MouseEvent<HTMLAnchorElement>, hit: SearchHit, url: string) => {
@@ -101,10 +120,14 @@ function App() {
     if (!hasView && !isPdf(hit)) return;
     event.preventDefault();
     const id = encodeURIComponent(hit._id);
+    const sha256 = hit._source.original?.sha256;
     setViewing({
       title: hit._source.title ?? 'Untitled',
-      path: `/documents/${id}/${hasView ? 'view' : 'file'}`,
-      original: url,
+      path: withFileVersion(
+        `/documents/${id}/${hasView ? 'view' : 'file'}`,
+        sha256,
+      ),
+      original: withFileVersion(url, sha256),
       terms: [field.raw],
       entireWord: false,
       page: field.page,
@@ -119,10 +142,14 @@ function App() {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     const id = encodeURIComponent(evidence.documentId);
+    const path = withFileVersion(
+      `/documents/${id}/file`,
+      evidence.sha256,
+    );
     setViewing({
       title: evidence.title,
-      path: `/documents/${id}/file`,
-      original: `${API_URL}/documents/${id}/file`,
+      path,
+      original: `${API_URL}${path}`,
       terms: [evidence.quote],
       entireWord: false,
       page: evidence.page,
@@ -141,6 +168,7 @@ function App() {
       if (!res.ok) throw new Error(await errorMessage(res));
       setSignOutError(null);
       onSignedOut();
+      setShowBillReview(false);
     } catch (err: unknown) {
       setSignOutError(`Sign out failed: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -174,6 +202,19 @@ function App() {
               setBillReviewVersion((version) => version + 1);
             }}
           />
+
+          {!showBillReview && (
+            <button
+              type="button"
+              className="bill-review-open"
+              onClick={() => {
+                setShowBillReview(true);
+                setBillReviewVersion((version) => version + 1);
+              }}
+            >
+              Bill review
+            </button>
+          )}
 
           {showBillReview && (
             <BillReviewPanel
@@ -231,7 +272,11 @@ function App() {
                   )}
                   <BillFields
                     bill={hit._source.bill}
-                    url={url}
+                    url={
+                      url
+                        ? withFileVersion(url, hit._source.original?.sha256)
+                        : undefined
+                    }
                     onOpen={(event, field) => openBillField(event, hit, field)}
                   />
                 </li>

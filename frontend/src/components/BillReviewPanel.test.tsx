@@ -16,7 +16,13 @@ const report: BillReviewReport = {
       id: 'due-a',
       text: 'This bill is due in 5 days, on 30/09/2026.',
       evidence: [
-        { documentId: 'a/b', title: 'a.pdf', page: 1, quote: '30/09/2026' },
+        {
+          documentId: 'a/b',
+          title: 'a.pdf',
+          page: 1,
+          quote: '30/09/2026',
+          sha256: 'a'.repeat(64),
+        },
       ],
     },
   ],
@@ -79,7 +85,7 @@ it('shows the three groups and opens the evidence it links', async () => {
     name: 'a.pdf, page 1: 30/09/2026',
   });
   expect(link.getAttribute('href')).toBe(
-    'http://localhost:3000/documents/a%2Fb/file',
+    `http://localhost:3000/documents/a%2Fb/file?sha256=${'a'.repeat(64)}`,
   );
   fireEvent.click(link);
   expect(opened).toEqual(report.todo[0].evidence[0]);
