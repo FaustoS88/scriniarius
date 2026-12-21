@@ -310,9 +310,7 @@ export class SearchService {
       (source?.original ?? file) &&
       source?.original?.sha256 !== sha256
     )
-      throw new ConflictException(
-        'The document has changed since this review. Search again.',
-      );
+      throw new ConflictException('The document has changed. Reload the page.');
     // The hash comes from the index: only a SHA-256 names a file
     if (!file || !/^[0-9a-f]{64}$/.test(file.sha256))
       throw new NotFoundException();

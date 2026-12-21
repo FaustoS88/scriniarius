@@ -178,16 +178,14 @@ describe('DocumentsController', () => {
 
   it('answers 409 when the evidence link names another version of the document', async () => {
     service.original.mockRejectedValue(
-      new ConflictException(
-        'The document has changed since this review. Search again.',
-      ),
+      new ConflictException('The document has changed. Reload the page.'),
     );
 
     const res = await signedIn()
       .get(`/documents/report/file?sha256=${'b'.repeat(64)}`)
       .expect(409);
     expect((res.body as { message?: string }).message).toBe(
-      'The document has changed since this review. Search again.',
+      'The document has changed. Reload the page.',
     );
   });
 
