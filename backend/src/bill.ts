@@ -226,8 +226,8 @@ function readFields(pages: string[]): BillField[] {
       pages,
       'issued',
       [
-        /Fecha emisión factura:\s+(\d{2}\/\d{2}\/\d{4})/i,
-        /Fecha de emisión\s+(\d{2}\/\d{2}\/\d{4})/i,
+        /Fecha emisión factura:\s+(\d{2}\/\d{2}\/\d{4})(?![\d/])/i,
+        /Fecha de emisión\s+(\d{2}\/\d{2}\/\d{4})(?![\d/])/i,
       ],
       iso,
     ),
@@ -237,14 +237,14 @@ function readFields(pages: string[]): BillField[] {
       pages,
       'due',
       [
-        /Fecha de cargo\/fecha límite de pago:\s+(\d{2}\/\d{2}\/\d{4})/i,
-        /Fecha de vencimiento\s+(\d{2}\/\d{2}\/\d{4})/i,
+        /Fecha de cargo\/fecha límite de pago:\s+(\d{2}\/\d{2}\/\d{4})(?![\d/])/i,
+        /Fecha de vencimiento\s+(\d{2}\/\d{2}\/\d{4})(?![\d/])/i,
       ],
       iso,
     ),
   );
   const period = find(pages, [
-    /Periodo de consumo:?\s+(?:Del\s+)?(\d{2}\/\d{2}\/\d{4})\s+(?:al|-)\s+(\d{2}\/\d{2}\/\d{4})/i,
+    /Periodo de consumo:?\s+(?:Del\s+)?(\d{2}\/\d{2}\/\d{4})\s+(?:al|-)\s+(\d{2}\/\d{2}\/\d{4})(?![\d/])/i,
   ]);
   if (period) {
     const start = iso(period.match[1]);

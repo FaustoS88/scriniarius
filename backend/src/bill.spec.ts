@@ -125,6 +125,22 @@ describe('readBill', () => {
     expect(fieldValue(bill, 'due')?.confirmed).toBe(true);
   });
 
+  it.each([
+    ['issued', '25/09/2026'],
+    ['due', '30/09/2026'],
+    ['periodEnd', '21/09/2026'],
+  ])(
+    'does not confirm %s when the other text has an extra digit after the date',
+    (name, date) => {
+      const bill = readBill(
+        electricity,
+        electricity.join('\n').replaceAll(date, `${date}0`),
+      )!;
+
+      expect(fieldValue(bill, name)?.confirmed).toBe(false);
+    },
+  );
+
   it('does not confirm a rate that only matches a number elsewhere in the other text', () => {
     const bill = readBill(
       electricity.map((page) => page.replace('IVA (21%)', 'IVA (25%)')),
