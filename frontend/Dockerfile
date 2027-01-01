@@ -1,5 +1,5 @@
 # Built from the repo root (docker compose does it), since tsconfig.json extends ../tsconfig.base.json
-FROM oven/bun:1.4.5-slim AS build
+FROM oven/bun:1.5.0-slim AS build
 WORKDIR /app/frontend
 COPY tsconfig.base.json /app/
 COPY frontend/package.json frontend/bun.lock ./
